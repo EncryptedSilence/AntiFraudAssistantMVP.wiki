@@ -1,5 +1,9 @@
 # AntiFraud Assistant — Wiki
 
+**Language / Тіл / Язык:** English · [Русский](Home-RU) · [Қазақша](Home-KK)
+
+---
+
 This is the entry point for project documentation. The repository's [README](https://github.com/EncryptedSilence/AntiFraudAssistantMVP/blob/main/README.md) covers the elevator pitch and the published surface area; this wiki is for architecture, design rationale, and the moving parts a contributor or reviewer needs to navigate the codebase.
 
 > The detailed technical specification is currently kept private while it is in active revision. Stable sections will be migrated here as they settle.

@@ -1,5 +1,9 @@
 # Acceptance test plan
 
+**Language / Тіл / Язык:** English · [Русский](Acceptance-test-plan-RU) · [Қазақша](Acceptance-test-plan-KK)
+
+---
+
 Spec §23 lists 47 testable acceptance criteria. This page is the contributor-facing map: which criterion is covered today, where the test lives, and which stage adds the rest.
 
 > Status as of Stage 2 close. Updated when each subsequent stage closes.

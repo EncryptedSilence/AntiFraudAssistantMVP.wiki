@@ -1,5 +1,9 @@
 # Real-time alert surface — **stub, lands with Stage 9**
 
+**Language / Тіл / Язык:** English · [Русский](Real-time-alert-surface-RU) · [Қазақша](Real-time-alert-surface-KK)
+
+---
+
 > Stage status: **planned.** Spec §4.4 + §17.0 are authoritative. This page collects the pinned decisions and flags the items that need real-device measurement before they can be promised.
 
 ## Why this is a first-class subsystem

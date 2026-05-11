@@ -1,5 +1,9 @@
 # Pattern engine
 
+**Language / Тіл / Язык:** English · [Русский](Pattern-engine-RU) · [Қазақша](Pattern-engine-KK)
+
+---
+
 The pattern engine is how the app turns a campaign's events into named, explainable risk. Stage 2 shipped the full local pipeline; signing, sync, and a user-pattern UI come later.
 
 > Authoritative source: spec §6 + Appendix A. When this page disagrees with the spec, the spec wins.

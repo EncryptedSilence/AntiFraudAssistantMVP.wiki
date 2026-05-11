@@ -1,5 +1,9 @@
 # Web channel — **decision open**
 
+**Language / Тіл / Язык:** English · [Русский](Web-channel-RU) · [Қазақша](Web-channel-KK)
+
+---
+
 > Stage status: **planning, no code.** This is the third observation channel after calls and SMS. Spec §4.3 leaves the mechanism explicitly open; this page is the working notebook for the choice. When the decision is made, this page becomes the design doc.
 
 ## What we want

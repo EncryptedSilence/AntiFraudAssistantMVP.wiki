@@ -1,5 +1,9 @@
 # Update packages and signing — **stub, lands with Stage 6**
 
+**Language / Тіл / Язык:** English · [Русский](Update-packages-and-signing-RU) · [Қазақша](Update-packages-and-signing-KK)
+
+---
+
 > Stage status: **planned.** Spec §6.4 + §7 are authoritative. This page documents the pinned decisions and the items that are open.
 
 ## Why this is a separate subsystem

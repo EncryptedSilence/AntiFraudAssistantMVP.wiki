@@ -1,5 +1,9 @@
 # Privacy boundaries
 
+**Language / Тіл / Язык:** English · [Русский](Privacy-boundaries-RU) · [Қазақша](Privacy-boundaries-KK)
+
+---
+
 This page is the contributor-facing companion to spec §2 ("Privacy and constraints"). The list of *what the app must never do* is not aspirational — every item below is a hard rule, and most have a corresponding test that the next person to touch the code must keep passing.
 
 ## The eight hard rules (§2.1)

@@ -1,5 +1,9 @@
 # Permissions and onboarding — **stub, fills in across Stages 3, 4, 9**
 
+**Language / Тіл / Язык:** English · [Русский](Permissions-and-onboarding-RU) · [Қазақша](Permissions-and-onboarding-KK)
+
+---
+
 > Stage status: **planning.** Spec Appendix C is the authoritative permission matrix. This page is the UX-side companion: what gets requested, when, what the rationale screen says, and what happens when the user denies.
 
 ## Stage 1 + Stage 2 baseline
