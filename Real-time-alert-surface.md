@@ -42,8 +42,8 @@ These come from §4.4.2 and are **mandatory**, not aspirational. They will be te
 
 - **Stage 1** — risk scoring + correlation produce the trigger condition. Done.
 - **Stage 2** — pattern matching contributes triggered weights to `CampaignRiskScorer`. Done.
-- **Stage 3** — call observer foreground service. The ongoing notification copy is part of that ticket.
-- **Stage 9** — the alert surface itself: notification channel, full-screen-intent activity, overlay banner, OEM matrix testing, latency measurement.
+- **Stage 3** — call observer foreground service + the **§17.0.3 ongoing transparency notification**. Shipped: a low-importance, silent, ongoing notification (`IMPORTANCE_LOW`, no sound, no vibration) with title *"Watching for fraud signals"* and body *"Last 24 h: N events, M alerts."*. The 24-h event count comes from `PassiveCounters` (which reads `CallEventRepository.listSince`); the alert count is wired to `0` until Stage 9 ships the alert pipeline. The notification is visible whenever `CallObserverService` runs; verified by `PassiveTransparencyNotificationTest` (`:app`) and `CallObserverServiceTest` / `CallObserverLifecycleTest` (`:feature:calls`). The service declares `android:foregroundServiceType="phoneCall"` so Android 14+ enforces the matching type at `startForeground`.
+- **Stage 9** — the alert surface itself: full-screen-intent activity, overlay banner, OEM matrix testing, latency measurement. Stage 3 emits the *signal* (a persisted `CallEvent` arriving at the orchestrator); Stage 9 consumes that signal and fires the alert when the campaign score crosses the critical threshold.
 
 ## Out of scope for this page
 

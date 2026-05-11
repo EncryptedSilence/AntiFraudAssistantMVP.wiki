@@ -14,7 +14,7 @@ This is the entry point for project documentation. The repository's [README](htt
 |---|---|---|
 | 1 | Local core: project scaffold, domain entities, deterministic scoring, correlation engine, encrypted Room DB, manual-entry fallback, action log, demo fixtures | **Complete** |
 | 2 | Declarative pattern engine: typed model, Moshi parser, condition evaluator, AND-of-conditions matcher, ≥3-reasons explainer, pattern state storage (Room v2), 5 in-APK seed patterns, orchestrator integration | **Complete** |
-| 3 | Calls — automatic capture (`READ_PHONE_STATE` + `READ_CALL_LOG` + `TelephonyCallback`, foreground service `phoneCall`) | Planned |
+| 3 | Calls — automatic capture: foreground service `phoneCall`, modern `TelephonyCallback` (API 31+) + legacy `PhoneStateListener` selected at runtime, per-`SubscriptionId` multi-SIM registration, `CallLog` reader with allowlisted five-column projection, salted-hash path shared with manual entry, §17.0.3 ongoing transparency notification, first-run permission flow + battery-optimization exemption | **Complete** |
 | 4 | SMS — automatic capture (`RECEIVE_SMS` + `READ_SMS` broadcast + content-provider sweep) | Planned |
 | 5 | Web channel | Planned — see [Web channel](Web-channel) (decision open) |
 | 6 | Sync + signing — HTTPS download-only client, Ed25519 signature verification, signed pattern catalog updates | Planned — see [Update packages and signing](Update-packages-and-signing) |
@@ -116,13 +116,14 @@ Stage 2 ships five in-APK seed patterns covering bank-fraud, authority-spoof, de
 ### Modules shipped
 
 ```
-:app                 Compose status screen, demo importer, pattern-warning surface
+:app                 Compose status screen, demo importer, pattern-warning surface, §17.7 permission banner
 :core:domain         entities per spec §16 — pure JVM
 :core:scoring        risk math per §11–12 + Appendix B — pure JVM
 :core:correlation    session + campaign correlators, 14-day horizon, pattern-provider integration — pure JVM
-:core:database       Room v2 + SQLCipher, manual entry, action log, retention purger, pattern_state — Android library
+:core:database       Room v2 + SQLCipher, manual entry, action log, retention purger, pattern_state, CallEntryDigest (shared salt with auto-capture) — Android library
 :core:demo           JSON fixture importer for the §13 scenarios — Android library
 :core:patterns       declarative pattern engine: parser, condition evaluator, matcher, explainer, 5 in-APK seeds — pure JVM
+:feature:calls       auto call observer: foreground service `phoneCall`, telephony listeners (modern + legacy), `CallStateRouter`, `CallLogReader` (allowlisted projection), `CallEventBuilder`, multi-SIM enumeration, `RiskCounterUpdater`, §17.0.3 ongoing notification, permission helper, battery-optimization prompt, action-log integration — Android library
 build-logic          composite build with three convention plugins (KotlinJvm, AndroidLibrary, AndroidApplication)
 ```
 
@@ -130,7 +131,6 @@ build-logic          composite build with three convention plugins (KotlinJvm, A
 
 ```
 :core:crypto         Keystore, Ed25519 verify, SHA-256 — Stage 6 (sync) + Stage 7 (export)
-:feature:calls       call observer (TelephonyCallback + foreground service phoneCall) — Stage 3
 :feature:sms         SMS broadcast receiver + content-provider sweep — Stage 4
 :feature:web         web-channel module — Stage 5 (decision open: see Web-channel.md)
 :feature:alerts      full-screen intent activity, overlay banner, ongoing notification — Stage 9

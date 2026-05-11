@@ -1,37 +1,53 @@
-# Permissions and onboarding — **stub, fills in across Stages 3, 4, 9**
+# Permissions and onboarding — **Stage 3 shipped; Stages 4, 9 still planned**
 
 **Language / Тіл / Язык:** English · [Русский](Permissions-and-onboarding-RU) · [Қазақша](Permissions-and-onboarding-KK)
 
 ---
 
-> Stage status: **planning.** Spec Appendix C is the authoritative permission matrix. This page is the UX-side companion: what gets requested, when, what the rationale screen says, and what happens when the user denies.
+> Stage status: **Stage 3 (calls) shipped; Stages 4 (SMS) and 9 (alert surface) still planned.** Spec Appendix C is the authoritative permission matrix. This page is the UX-side companion: what gets requested, when, what the rationale screen says, and what happens when the user denies.
 
 ## Stage 1 + Stage 2 baseline
 
-The current Stage 1 / Stage 2 build runs entirely without runtime permissions:
+Stage 1 and Stage 2 ran entirely without runtime permissions: the Compose status screen and demo importer only read in-memory fixtures, Room + SQLCipher use internal storage, and no observer or notification channel existed yet. Onboarding through Stage 2 was "install the APK, open it, run a demo".
 
-- The Compose status screen and demo importer only read in-memory fixtures.
-- Room + SQLCipher use `INTERNAL_STORAGE` only — no manifest permission needed.
-- No call observer yet, no SMS receiver yet, no foreground service yet, no notification channel yet, no overlay.
+## Stage 3 — calls (shipped)
 
-So onboarding *today* is "install the APK, open it, run a demo". The interesting permission UX starts with Stage 3.
+Stage 3 introduces the first runtime permissions and the first foreground service. The permission flow lives in `:feature:calls` and is wired into `:app` via `MainActivity.onResume`, which starts `CallObserverService` only when `CallObserverPermissions(this).state() == GRANTED`.
 
-## Permission matrix (planned, per Appendix C)
+What's shipped:
+
+- `CallObserverPermissions` exposes a tri-state (`DENIED` / `PARTIAL` / `GRANTED`) over the §4.2.1 runtime pair (`READ_PHONE_STATE` + `READ_CALL_LOG`).
+- `PermissionRequester` declares the `requestList()` for first-run (the runtime pair plus `POST_NOTIFICATIONS` on Android 13+) and a `summarize(grants)` mapping from the system's grant response to the tri-state.
+- `BatteryOptimizationPrompt` opens `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` for the user; `isExempt(context)` reports the post-decision state via `PowerManager`.
+- The home screen renders a §17.7 status banner: *"Auto call capture: on"* / *"…partial — some permissions missing"* / *"…off — manual entry only"*, with a battery-optimization warning underneath when the exemption is not granted.
+- `CallObserverActionLog` records `PERMISSION_GRANTED` / `PERMISSION_DENIED` / `SETTING_CHANGED { auto_call_capture: running|stopped }` entries through the existing `ApplicationActionLogger`. Forbidden detail keys (`phone`, `phoneNumber`, body keys, URL keys, …) are rejected at entity construction, so a misspelled key cannot leak a phone number.
+- The §17.0.3 ongoing notification (low-importance, no sound, no vibration) is visible whenever the foreground service runs, advertising the `phoneCall` service type honestly.
+- Acceptance gates: `Acceptance27DeniedPermissionsTest` (`:app`) confirms that denied / partial state is reported correctly and `CallObserverService.start/stop` does not crash without permissions; `Acceptance28NoDefaultPhoneRoleTest` (`:app`) and `ManifestPrivacyBoundaryTest` (`:feature:calls`) pin the merged manifest's "no default-Phone role" boundary.
+
+What's still open inside Stage 3 scope but explicitly deferred:
+
+- The first-run onboarding *UI flow* (rationale screens, sequential request ordering) lands with Stage 8 settings UX. Stage 3 ships the permission *state* and the home-screen *banner*, not the multi-screen onboarding wizard.
+- A `SubscriptionManager.OnSubscriptionsChangedListener` re-registration loop for hot-swapped SIMs is a Stage 4 follow-up. Stage 3's multi-SIM registration is passive: enumeration happens once at service start.
+- Boot-completed start of the observer is post-MVP. Stage 3 starts on first foreground; if the OS kills the service during background, the next foreground entry restarts it.
+
+## Permission matrix (per Appendix C)
 
 | Permission | Stage | Purpose | Granular consent? | Denial degradation |
 |---|---|---|---|---|
-| `READ_PHONE_STATE` | 3 | observe `TelephonyCallback` for active call state | yes — single rationale | manual-entry only for calls |
-| `READ_CALL_LOG` | 3 | reconcile missed-call events on idle | yes — separate rationale | partial: live calls work, idle reconciliation does not |
+| `READ_PHONE_STATE` | **3 (shipped)** | observe `TelephonyCallback` / `PhoneStateListener` for call-state transitions | yes — single rationale | observer stays off; status banner says "Auto call capture: partial — some permissions missing"; manual-entry button reachable in one tap |
+| `READ_CALL_LOG` | **3 (shipped)** | read `NUMBER` / `TYPE` / `DATE` / `DURATION` / `PHONE_ACCOUNT_ID` on `IDLE` | yes — separate rationale | observer stays off; same degraded banner as above |
+| `POST_NOTIFICATIONS` | **3 (shipped for the §17.0.3 transparency notification)** + 9 (alert surface) | the ongoing observer notification (Stage 3) + the alert surface (Stage 9) | yes — single rationale on Android 13+ | service still runs; the ongoing notification simply is not shown |
+| `FOREGROUND_SERVICE` | **3 (shipped)** | required to start a foreground service | install-time | n/a |
+| `FOREGROUND_SERVICE_PHONE_CALL` | **3 (shipped)** | declares the foreground-service type on Android 14+ | install-time | n/a |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | **3 (shipped)** | used by the battery-optimization-exemption intent | install-time | exemption not granted; status screen surfaces a warning; the service may be killed in the background |
 | `RECEIVE_SMS` | 4 | receive `SMS_RECEIVED_ACTION` broadcasts | yes — single rationale | manual-entry only for SMS |
 | `READ_SMS` | 4 | content-provider sweep to recover broadcasts missed during app standby | yes — separate rationale | partial: live SMS works, recovery does not |
-| `POST_NOTIFICATIONS` (Android 13+) | 9 | the alert surface itself | yes | overlay-only at critical level if granted; otherwise no surface |
 | `USE_FULL_SCREEN_INTENT` (Android 14+) | 9 | full-screen-intent activity | install-time, but Android 14+ may require user toggle in Settings | overlay-only at critical level |
 | `SYSTEM_ALERT_WINDOW` | 9 | overlay banner at critical | yes — special permission with system Settings flow | full-screen intent only |
-| `FOREGROUND_SERVICE_PHONE_CALL` | 3 | call-observer service type | install-time | n/a |
 | `FOREGROUND_SERVICE_DATA_SYNC` | 6 / 9 | sync + alert service type | install-time | n/a |
 | `INTERNET` | 6 | sync client | install-time | sync disabled |
 
-Explicitly **not** requested: `RECORD_AUDIO`, `CAMERA`, accessibility role, default-Phone role, default-SMS role, default-Call-Screening role, `WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`. See [Privacy boundaries](Privacy-boundaries).
+Explicitly **not** requested: `RECORD_AUDIO`, `CAMERA`, accessibility role, default-Phone role, default-SMS role, default-Call-Screening role, `BIND_INCALL_SERVICE`, `BIND_SCREENING_SERVICE`, `CALL_PHONE`, `PROCESS_OUTGOING_CALLS`, `WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`. See [Privacy boundaries](Privacy-boundaries).
 
 ## Onboarding UX (open)
 

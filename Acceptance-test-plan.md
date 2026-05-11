@@ -6,7 +6,7 @@
 
 Spec §23 lists 47 testable acceptance criteria. This page is the contributor-facing map: which criterion is covered today, where the test lives, and which stage adds the rest.
 
-> Status as of Stage 2 close. Updated when each subsequent stage closes.
+> Status as of Stage 3 close. Updated when each subsequent stage closes.
 
 ## Coverage today
 
@@ -35,13 +35,35 @@ Existing Stage-1 criteria the Stage 2 work strengthens (no new tests, but more c
 - **#6** — `RiskSession` from related events. Stage 2's matcher produces additional links the correlator considers.
 - **#10** — Recompute < 500 ms. Pattern matching latency is part of this budget; it's measured in `PatternEngineEndToEndTest`.
 
+### Stage 3 — auto call observer (T01–T52)
+
+Tests landed in `:app/src/test/.../acceptance/` (acceptance) and `:feature:calls/src/test/...` (unit + boundary). Spec section numbers in the table follow the **spec's** §23 numbering used in the plan, not the approximate numbering of the table below — the plan's per-task tests reference spec criteria #22, #25, #26, #27, #28, #45, and §17.0.3 / §20.1 directly.
+
+| Criterion (spec §23) | Test |
+|---|---|
+| #22 — No `RECORD_AUDIO` permission anywhere | `NoAudioPermissionTest` (`:app` merged manifest) + `ManifestPrivacyBoundaryTest` (`:feature:calls` manifest fragment) |
+| #25 — Auto call capture produces `CallEvent` with correct number / direction / `durationSec` within 2 s of the call ending | `Acceptance25AutoCaptureTest` (`:app`) + `Acceptance25LatencyTest` (`:feature:calls`) — Robolectric processing latency well under the spec's 2-s wall-clock budget; real-device measurement is part of Stage 9 |
+| #26 — Multi-SIM `simSlot` propagates into the persisted `CallEvent` on Android 12+ | `Acceptance26MultiSimTest` (`:app` and `:feature:calls`) |
+| #27 — Denied permissions fall back to manual entry without crashing | `Acceptance27DeniedPermissionsTest` (`:app`) + `Acceptance27DeniedFallbackTest` (`:feature:calls`) |
+| #28 — Merged manifest does not claim the default-Phone or default-Call-Screening role; no `BIND_INCALL_SERVICE`, `BIND_SCREENING_SERVICE`, `CALL_PHONE`, `PROCESS_OUTGOING_CALLS` | `Acceptance28NoDefaultPhoneRoleTest` (`:app`) + `ManifestPrivacyBoundaryTest` (`:feature:calls`) |
+| #45 — Manual "I had a suspicious call" affordance reachable in one tap when auto capture is denied | Wired in `:app` `StatusScreen` + `StatusViewModel.recordSuspiciousCallStub()`; full Compose-UI reachability test deferred to Stage 8 when the manual-entry sheet UI lands |
+| §17.0.3 — Foreground-service ongoing notification ("Watching for fraud signals — Last 24 h: N events, M alerts.") visible while the observer runs | `PassiveTransparencyNotificationTest` (`:app`) + `CallObserverServiceTest` / `CallObserverLifecycleTest` (`:feature:calls`) |
+| §20.1 — Action-log entries record permission grants/denies and observer start/stop without phone numbers, SMS bodies, or any forbidden detail keys | `Stage3ActionLogTest` (`:app`) + `CallObserverActionLogTest` (`:feature:calls`); entity-level forbidden-keys invariant enforces this at construction time |
+| §2.1 / §4.2.1 — `CallLog` projection is allowlisted to exactly five columns; voice-content columns are forbidden | `CallLogColumnAllowlistTest` (`:feature:calls`) |
+| §5.1 — Auto-capture and manual-entry hash paths produce byte-identical `PhoneHash` for the same phone | `CallEntryDigestTest` (`:core:database`) |
+
+Existing Stage-1 / Stage-2 criteria the Stage 3 work strengthens:
+
+- **#5** — captures suspicious events. Stage 1 only covered manual entry; Stage 3 adds the auto path.
+- **#10** — risk recomputed on new event. Auto-captured `CallEvent` triggers the same recompute path Stage 1 wired up (via the existing `StatusViewModel.refresh()` pipeline).
+
 ## What's still open
 
 The remaining 39 §23 criteria fall into one of the planned stages. Each will land with a corresponding test in `:app/src/test/.../acceptance/` (Robolectric + JUnit 4, the established convention).
 
 | §23 # | Criterion | Lands with |
 |---:|---|---|
-| #2 | Calls observed without default-Phone role | Stage 3 |
+| ~~#2~~ | ~~Calls observed without default-Phone role~~ | **shipped Stage 3** — see Stage 3 table above |
 | #3 | SMS observed without default-SMS role | Stage 4 |
 | #5 | New domain detection (whatever channel choice ships) | Stage 5 |
 | #7–#9 | RiskCampaign correlation across multi-day events, link strength, time decay | partly Stage 1 (correlation), partly Stage 9 (real-device timing) |

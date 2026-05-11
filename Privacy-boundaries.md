@@ -31,8 +31,8 @@ Concrete tests that exist or are planned:
 |---|---|---|
 | #1 (No AI) | dependency check: no inference framework dep on the classpath | implicit via `:core:patterns` having zero Android deps + Stage 6 will block on classpath |
 | #2 (No egress) | manifest scan: only `INTERNET` (Stage 6) is declared, no analytics SDK | landing with Stage 6 |
-| #3 (No audio) | manifest scan: no `RECORD_AUDIO` permission ever | landing with Stage 3 manifest |
-| #4 (No a11y) | manifest scan: no `BIND_ACCESSIBILITY_SERVICE`; manifest has no `<service>` of `AccessibilityService` | landing with Stage 3 manifest |
+| #3 (No audio) | manifest scan: no `RECORD_AUDIO` permission ever | **shipped Stage 3** — `NoAudioPermissionTest` (`:app` merged manifest), reinforced by `ManifestPrivacyBoundaryTest` in `:feature:calls` |
+| #4 (No a11y) | manifest scan: no `BIND_ACCESSIBILITY_SERVICE`; manifest has no `<service>` of `AccessibilityService` | by absence (no a11y dep in tree); explicit manifest-scan test still planned (Stage 5 / Stage 9) |
 | #5 (No full URLs) | unit test: a synthetic `WebEvent` with a path-bearing URL stores only the eTLD+1 in `domainDisplayLocal` after normalization | lands with Stage 5 web channel |
 | #5 (SMS body excerpt ≤ 200 chars) | unit test in `:core:database` | shipped Stage 1, kept passing through Stage 2 |
 | #6 (No tracking SDKs) | dependency-tree check: no GoogleAnalytics / Firebase / Adjust / etc. | implicit; will become explicit pre-Stage-6 |
@@ -42,9 +42,10 @@ Concrete tests that exist or are planned:
 ## Where the boundary actually lives in code
 
 - **`:core:domain`** — entity types use `PhoneHash`, `SenderHash`, `DomainHash` as inline value classes. Plaintext numbers and senders never appear in entities; the encrypted display name is a separate field that the §17 UI may render but the §8 export must redact.
-- **`:core:database`** — SMS body excerpts are encrypted at rest via `CryptoBox`, and bounded to 200 chars at insertion time (Stage 1 Phase 5 / Phase 6). The retention purger deletes events older than 30 days; pattern overrides survive that purge but are wiped by `Repositories.wipeAll()` (Stage 2 T38).
+- **`:core:database`** — SMS body excerpts are encrypted at rest via `CryptoBox`, and bounded to 200 chars at insertion time (Stage 1 Phase 5 / Phase 6). The retention purger deletes events older than 30 days; pattern overrides survive that purge but are wiped by `Repositories.wipeAll()` (Stage 2 T38). `CallEntryDigest` (Stage 3) exposes the per-install salt that `ManualEntry` writes, so auto-capture (`:feature:calls`) and manual entry produce byte-identical `PhoneHash` values for the same phone number — verified by `CallEntryDigestTest`.
 - **`:core:patterns`** — the typed `ScenarioPattern` carries no field that could store executable code. The parser rejects unknown operators and unsupported event types so a downloaded pattern cannot smuggle behavior past the schema. See [Pattern engine](Pattern-engine) and [Update packages and signing](Update-packages-and-signing).
-- **`:app`** — the demo importer reads only in-memory fixtures and the wipe button calls `Repositories.wipeAll()`. The status screen reads in-memory state only; nothing is exported or transmitted.
+- **`:feature:calls`** (Stage 3) — the call-log reader uses a five-column allowlisted projection (`NUMBER`, `TYPE`, `DATE`, `DURATION`, `PHONE_ACCOUNT_ID`). `TRANSCRIPTION`, `VOICEMAIL_URI`, `GEOCODED_LOCATION`, and `CACHED_*` columns are explicitly forbidden by `CallLogColumnAllowlistTest`. The phone number from the system `TelephonyCallback` is intentionally dropped (Android 10+ no longer delivers it on that callback anyway); the number is only ever sourced from `CallLog` after `IDLE`, normalized, salted-hashed, and never stored in plaintext. The merged manifest carries no intent filter claiming the default-Phone / default-Call-Screening role, no `BIND_INCALL_SERVICE`, no `BIND_SCREENING_SERVICE`, no `CALL_PHONE`, and no `PROCESS_OUTGOING_CALLS` — pinned by `Acceptance28NoDefaultPhoneRoleTest` and `ManifestPrivacyBoundaryTest`. The action-log entries for permission grants/denies and observer state changes use the `ApplicationActionLogEntry` invariant, which rejects forbidden detail keys (`phone`, `phoneNumber`, `phoneNormalized`, `smsBody`, `body`, `domain`, `url`, `otp`, `code`, `userText`, …) at construction time.
+- **`:app`** — the demo importer reads only in-memory fixtures and the wipe button calls `Repositories.wipeAll()`. The status screen reads in-memory state plus permission-state and battery-optimization-exempt readings (Stage 3); nothing is exported or transmitted.
 
 ## What the boundary forbids by construction
 
