@@ -1,10 +1,10 @@
-# Permissions and onboarding — **Stage 3 shipped; Stages 4, 9 still planned**
+# Permissions and onboarding — **Stages 3 + 4 shipped; Stage 9 still planned**
 
 **Language / Тіл / Язык:** English · [Русский](Permissions-and-onboarding-RU) · [Қазақша](Permissions-and-onboarding-KK)
 
 ---
 
-> Stage status: **Stage 3 (calls) shipped; Stages 4 (SMS) and 9 (alert surface) still planned.** Spec Appendix C is the authoritative permission matrix. This page is the UX-side companion: what gets requested, when, what the rationale screen says, and what happens when the user denies.
+> Stage status: **Stages 3 (calls) and 4 (SMS) shipped; Stage 9 (alert surface) still planned.** Spec Appendix C is the authoritative permission matrix. This page is the UX-side companion: what gets requested, when, what the rationale screen says, and what happens when the user denies.
 
 ## Stage 1 + Stage 2 baseline
 
@@ -30,6 +30,22 @@ What's still open inside Stage 3 scope but explicitly deferred:
 - A `SubscriptionManager.OnSubscriptionsChangedListener` re-registration loop for hot-swapped SIMs is a Stage 4 follow-up. Stage 3's multi-SIM registration is passive: enumeration happens once at service start.
 - Boot-completed start of the observer is post-MVP. Stage 3 starts on first foreground; if the OS kills the service during background, the next foreground entry restarts it.
 
+## Stage 4 — SMS (shipped)
+
+Stage 4 introduces the SMS observer permissions. Both runtime permissions are restricted permissions on Google Play; the MVP ships as a stand-alone APK (per §24 #10), so this is not a blocker. Play-policy re-verification is a post-MVP task.
+
+What's shipped:
+
+- `SmsObserverPermissions` exposes a tri-state (`DENIED` / `PARTIAL` / `GRANTED`) over the §4.2.2 runtime pair (`RECEIVE_SMS` + `READ_SMS`).
+  - `GRANTED` — both runtime permissions granted; the broadcast receiver fires on arrival and the foreground-only `SmsContentProviderSweeper` runs every 60 s while the app is in foreground.
+  - `PARTIAL` — exactly one of the two granted; status banner says *"Auto SMS capture: partial — some permissions missing"*.
+  - `DENIED` — neither granted; status banner says *"Auto SMS capture: off — manual paste only"*.
+- The first-run permission chain extends the Stage 3 sequence: notifications → `READ_PHONE_STATE` → `READ_CALL_LOG` → `RECEIVE_SMS` → `READ_SMS`. Battery-optimization exemption stays as in Stage 3.
+- `:app` adds an "Auto SMS capture" status row alongside the Stage 3 call row, plus an "I had a suspicious SMS" manual button (§23 #45) reachable in one tap when auto capture is denied.
+- `SmsObserverActionLog` records `PERMISSION_GRANTED` / `PERMISSION_DENIED` / `SETTING_CHANGED { auto_sms_capture: running|stopped }` entries; the same `ApplicationActionLogEntry` invariant guarantees no sender, body, phone number, URL, OTP, or user-typed text leaks into the log.
+- The §17.0.3 ongoing transparency notification body now sums calls + SMS through the extended `PassiveCounters`. Importance, sound, and vibration settings are unchanged from Stage 3 (`IMPORTANCE_LOW`, no sound, no vibration).
+- Acceptance gates: `Acceptance32DeniedSmsPermissionsTest` (`:app`) and `Acceptance32DeniedFallbackTest` (`:feature:sms`) confirm that denied / partial state never crashes the app and falls back to manual paste; `Acceptance33NoDefaultSmsRoleTest` (`:app`) and `ManifestPrivacyBoundaryTest` (`:feature:sms`) pin the merged manifest's "no default-SMS role" boundary.
+
 ## Permission matrix (per Appendix C)
 
 | Permission | Stage | Purpose | Granular consent? | Denial degradation |
@@ -40,14 +56,14 @@ What's still open inside Stage 3 scope but explicitly deferred:
 | `FOREGROUND_SERVICE` | **3 (shipped)** | required to start a foreground service | install-time | n/a |
 | `FOREGROUND_SERVICE_PHONE_CALL` | **3 (shipped)** | declares the foreground-service type on Android 14+ | install-time | n/a |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | **3 (shipped)** | used by the battery-optimization-exemption intent | install-time | exemption not granted; status screen surfaces a warning; the service may be killed in the background |
-| `RECEIVE_SMS` | 4 | receive `SMS_RECEIVED_ACTION` broadcasts | yes — single rationale | manual-entry only for SMS |
-| `READ_SMS` | 4 | content-provider sweep to recover broadcasts missed during app standby | yes — separate rationale | partial: live SMS works, recovery does not |
+| `RECEIVE_SMS` | **4 (shipped)** | receive `SMS_RECEIVED_ACTION` broadcasts (not the default-SMS-app-only `SMS_DELIVER_ACTION`) | yes — single rationale | observer stays off; status banner says "Auto SMS capture: partial — some permissions missing"; manual-paste button reachable in one tap |
+| `READ_SMS` | **4 (shipped)** | foreground-only content-provider sweep over `Telephony.Sms.Inbox` to recover broadcasts missed during app standby | yes — separate rationale | partial: live broadcasts still arrive, sweep recovery does not |
 | `USE_FULL_SCREEN_INTENT` (Android 14+) | 9 | full-screen-intent activity | install-time, but Android 14+ may require user toggle in Settings | overlay-only at critical level |
 | `SYSTEM_ALERT_WINDOW` | 9 | overlay banner at critical | yes — special permission with system Settings flow | full-screen intent only |
 | `FOREGROUND_SERVICE_DATA_SYNC` | 6 / 9 | sync + alert service type | install-time | n/a |
 | `INTERNET` | 6 | sync client | install-time | sync disabled |
 
-Explicitly **not** requested: `RECORD_AUDIO`, `CAMERA`, accessibility role, default-Phone role, default-SMS role, default-Call-Screening role, `BIND_INCALL_SERVICE`, `BIND_SCREENING_SERVICE`, `CALL_PHONE`, `PROCESS_OUTGOING_CALLS`, `WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`. See [Privacy boundaries](Privacy-boundaries).
+Explicitly **not** requested: `RECORD_AUDIO`, `CAMERA`, accessibility role, default-Phone role, default-SMS role, default-Call-Screening role, `BIND_INCALL_SERVICE`, `BIND_SCREENING_SERVICE`, `CALL_PHONE`, `PROCESS_OUTGOING_CALLS`, `SEND_SMS`, `RECEIVE_MMS`, `RECEIVE_WAP_PUSH`, `WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`. See [Privacy boundaries](Privacy-boundaries).
 
 ## Onboarding UX (open)
 

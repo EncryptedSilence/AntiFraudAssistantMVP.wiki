@@ -14,8 +14,8 @@
 |---|---|---|
 | 1 | Жергілікті ядро: жоба қаңқасы, домен мәндері, детерминистік скоринг, корреляция қозғалтқышы, шифрленген Room DB, қолмен енгізу резерві, әрекеттер журналы, демо-фикстуралар | **Аяқталды** |
 | 2 | Декларативті паттерн қозғалтқышы: типтелген модель, Moshi парсері, шарттарды есептеуші, AND-шарттар матчері, ≥3-себеп түсіндірмесі, паттерн күйін сақтау (Room v2), APK ішіндегі 5 базалық паттерн, оркестраторға интеграция | **Аяқталды** |
-| 3 | Қоңыраулар — автоматты тіркеу (`READ_PHONE_STATE` + `READ_CALL_LOG` + `TelephonyCallback`, foreground-сервис `phoneCall`) | Жоспарланған |
-| 4 | SMS — автоматты тіркеу (`RECEIVE_SMS` + `READ_SMS` broadcast + content-provider сканерлеуі) | Жоспарланған |
+| 3 | Қоңыраулар — автоматты тіркеу: `phoneCall` foreground-сервисі, рантаймда таңдалатын заманауи `TelephonyCallback` (API 31+) + ескілеу `PhoneStateListener`, мульти-SIM үшін `SubscriptionId`-ге тіркеу, бес бағаналы allowlist-проекциямен `CallLog` оқу, қолмен енгізумен ортақ «тұзды хеш» жолы, §17.0.3 бойынша тұрақты ашықтық хабарландыруы, алғаш іске қосу кезіндегі рұқсаттар легі + батареяны оңтайландырудан босату | **Аяқталды** |
+| 4 | SMS — автоматты тіркеу: `SMS_RECEIVED_ACTION` үшін манифестте статикалық `BroadcastReceiver` (default-SMS рөлінсіз), `Telephony.Sms.Inbox` үстінен бес бағаналы allowlist-проекциясымен (`ADDRESS`, `BODY`, `DATE`, `SUBSCRIPTION_ID`, `_ID`) тек алдыңғы планда жұмыс істейтін `SmsContentProviderSweeper`, жергілікті `SmsKeywordDetector` + `SmsCategoryClassifier`, қолмен қоюмен ортақ жіберушінің «тұзды хеш» жолы, мульти-SIM `simSlot`, §17.0.3 хабарландыру мәтіні қоңыраулар + SMS жинақтайды, «Менде күмәнді SMS болды» қолмен батырмасы бір тапта | **Аяқталды** |
 | 5 | Веб-арна | Жоспарланған — [Веб-арна](Web-channel-KK) бетін қараңыз (шешім ашық) |
 | 6 | Синхрондау + қолтаңба — тек жүктеп алу HTTPS-клиенті, Ed25519 қолтаңбасын тексеру, қолтаңбаланған паттерндер каталогының жаңартулары | Жоспарланған — [Жаңарту пакеттері және қолтаңба](Update-packages-and-signing-KK) бетін қараңыз |
 | 7 | Экспорт — TXT / Markdown / JSON / CSV міндетті редакция алдын ала көрсетілімімен | Жоспарланған |
@@ -116,13 +116,15 @@ CampaignRiskScore  = round(min(100,
 ### Шығарылған модульдер
 
 ```
-:app                 Compose-тегі статус экраны, демо-импорттаушы, паттерн-ескерту беті
+:app                 Compose-тегі статус экраны, демо-импорттаушы, паттерн-ескерту беті, §17.7 рұқсаттар статус-баннері
 :core:domain         сипаттаманың §16 бойынша мәндер — таза JVM
 :core:scoring        §11–12 + В қосымшасы бойынша тәуекел математикасы — таза JVM
 :core:correlation    сессия + науқан корреляторлары, 14 күндік горизонт, pattern-provider интеграциясы — таза JVM
-:core:database       Room v2 + SQLCipher, қолмен енгізу, әрекеттер журналы, сақтау мерзімі бойынша тазалаушы, pattern_state — Android-кітапханасы
+:core:database       Room v2 + SQLCipher, қолмен енгізу, әрекеттер журналы, сақтау мерзімі бойынша тазалаушы, pattern_state, CallEntryDigest және SmsEntryDigest (авто-тіркеумен ортақ тұз) — Android-кітапханасы
 :core:demo           §13 сценарийлеріне арналған JSON-фикстура импорттаушы — Android-кітапханасы
 :core:patterns       декларативті паттерн қозғалтқышы: парсер, шарт есептеуіш, матчер, түсіндіруші, APK ішіндегі 5 базалық — таза JVM
+:feature:calls       автоматты қоңырау бақылаушысы: `phoneCall` foreground-сервисі, telephony-тыңдаушылары (заманауи + ескілеу), `CallStateRouter`, `CallLogReader` (allowlist-проекциясы), `CallEventBuilder`, мульти-SIM-ді санау, `RiskCounterUpdater`, §17.0.3 тұрақты хабарландыруы, рұқсаттар көмекшісі, батареяны оңтайландырудан босату сұранысы, әрекеттер журналына интеграция — Android-кітапханасы
+:feature:sms         автоматты SMS бақылаушысы: `SMS_RECEIVED` үшін манифестте статикалық `BroadcastReceiver`, тек алдыңғы планда жұмыс істейтін `SmsContentProviderSweeper`, `SmsKeywordDetector` + `SmsCategoryClassifier`, `SmsEventBuilder` (жіберушінің тұзды хеші, мульти-SIM `simSlot`), қоңыраулар + SMS жинақтайтын §17.0.3 ашықтық хабарландыру мәтіні, әрекеттер журналына интеграция. default-SMS рөлінсіз, SMS-провайдерге жазусыз — Android-кітапханасы
 build-logic          үш convention-плагині бар композициялық құрастыру (KotlinJvm, AndroidLibrary, AndroidApplication)
 ```
 
@@ -130,8 +132,6 @@ build-logic          үш convention-плагині бар композиция�
 
 ```
 :core:crypto         Keystore, Ed25519 тексеру, SHA-256 — 6-кезең (синхрондау) + 7-кезең (экспорт)
-:feature:calls       қоңырау бақылаушысы (TelephonyCallback + foreground-сервис phoneCall) — 3-кезең
-:feature:sms         SMS broadcast receiver + content-provider сканерлеуі — 4-кезең
 :feature:web         веб-арна модулі — 5-кезең (шешім ашық: Web-channel.md қараңыз)
 :feature:alerts      full-screen intent activity, overlay-баннер, тұрақты хабарландыру — 9-кезең
 :feature:export      редакция алдын ала көрсетілімі + жазушылар (TXT / Markdown / JSON / CSV) — 7-кезең

@@ -15,7 +15,7 @@ This is the entry point for project documentation. The repository's [README](htt
 | 1 | Local core: project scaffold, domain entities, deterministic scoring, correlation engine, encrypted Room DB, manual-entry fallback, action log, demo fixtures | **Complete** |
 | 2 | Declarative pattern engine: typed model, Moshi parser, condition evaluator, AND-of-conditions matcher, ≥3-reasons explainer, pattern state storage (Room v2), 5 in-APK seed patterns, orchestrator integration | **Complete** |
 | 3 | Calls — automatic capture: foreground service `phoneCall`, modern `TelephonyCallback` (API 31+) + legacy `PhoneStateListener` selected at runtime, per-`SubscriptionId` multi-SIM registration, `CallLog` reader with allowlisted five-column projection, salted-hash path shared with manual entry, §17.0.3 ongoing transparency notification, first-run permission flow + battery-optimization exemption | **Complete** |
-| 4 | SMS — automatic capture (`RECEIVE_SMS` + `READ_SMS` broadcast + content-provider sweep) | Planned |
+| 4 | SMS — automatic capture: manifest-static `BroadcastReceiver` for `SMS_RECEIVED_ACTION` (no default-SMS role), foreground-only `SmsContentProviderSweeper` recovering broadcasts missed during app standby via a five-column allowlisted projection (`ADDRESS`, `BODY`, `DATE`, `SUBSCRIPTION_ID`, `_ID`) over `Telephony.Sms.Inbox`, local `SmsKeywordDetector` + `SmsCategoryClassifier`, salted-hash sender path shared with manual paste, multi-SIM `simSlot`, §17.0.3 notification body sums calls + SMS, "I had a suspicious SMS" manual button reachable in one tap | **Complete** |
 | 5 | Web channel | Planned — see [Web channel](Web-channel) (decision open) |
 | 6 | Sync + signing — HTTPS download-only client, Ed25519 signature verification, signed pattern catalog updates | Planned — see [Update packages and signing](Update-packages-and-signing) |
 | 7 | Export — TXT / Markdown / JSON / CSV with mandatory redaction preview | Planned |
@@ -124,6 +124,7 @@ Stage 2 ships five in-APK seed patterns covering bank-fraud, authority-spoof, de
 :core:demo           JSON fixture importer for the §13 scenarios — Android library
 :core:patterns       declarative pattern engine: parser, condition evaluator, matcher, explainer, 5 in-APK seeds — pure JVM
 :feature:calls       auto call observer: foreground service `phoneCall`, telephony listeners (modern + legacy), `CallStateRouter`, `CallLogReader` (allowlisted projection), `CallEventBuilder`, multi-SIM enumeration, `RiskCounterUpdater`, §17.0.3 ongoing notification, permission helper, battery-optimization prompt, action-log integration — Android library
+:feature:sms         auto SMS observer: manifest-static `SMS_RECEIVED` `BroadcastReceiver`, foreground-only `SmsContentProviderSweeper`, `SmsKeywordDetector` + `SmsCategoryClassifier`, `SmsEventBuilder` (salted-hash sender, multi-SIM `simSlot`), §17.0.3 transparency-notification copy that sums calls + SMS, action-log integration. No default-SMS role, no SMS-provider writes — Android library
 build-logic          composite build with three convention plugins (KotlinJvm, AndroidLibrary, AndroidApplication)
 ```
 
@@ -131,7 +132,6 @@ build-logic          composite build with three convention plugins (KotlinJvm, A
 
 ```
 :core:crypto         Keystore, Ed25519 verify, SHA-256 — Stage 6 (sync) + Stage 7 (export)
-:feature:sms         SMS broadcast receiver + content-provider sweep — Stage 4
 :feature:web         web-channel module — Stage 5 (decision open: see Web-channel.md)
 :feature:alerts      full-screen intent activity, overlay banner, ongoing notification — Stage 9
 :feature:export      redaction preview + writers (TXT / Markdown / JSON / CSV) — Stage 7

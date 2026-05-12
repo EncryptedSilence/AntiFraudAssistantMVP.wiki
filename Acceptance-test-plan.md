@@ -6,7 +6,7 @@
 
 Spec §23 lists 47 testable acceptance criteria. This page is the contributor-facing map: which criterion is covered today, where the test lives, and which stage adds the rest.
 
-> Status as of Stage 3 close. Updated when each subsequent stage closes.
+> Status as of Stage 4 close. Updated when each subsequent stage closes.
 
 ## Coverage today
 
@@ -57,6 +57,30 @@ Existing Stage-1 / Stage-2 criteria the Stage 3 work strengthens:
 - **#5** — captures suspicious events. Stage 1 only covered manual entry; Stage 3 adds the auto path.
 - **#10** — risk recomputed on new event. Auto-captured `CallEvent` triggers the same recompute path Stage 1 wired up (via the existing `StatusViewModel.refresh()` pipeline).
 
+### Stage 4 — auto SMS observer (T01–T40)
+
+Tests landed in `:app/src/test/.../acceptance/` (acceptance) and `:feature:sms/src/test/...` (unit + boundary). Spec section numbers in the table follow the **spec's** §23 numbering used in the plan, not the approximate numbering of the table below — the plan's per-task tests reference spec criteria #29, #30, #31, #32, #33, #34, #45, and §17.0.3 / §20.1 directly.
+
+| Criterion (spec §23) | Test |
+|---|---|
+| #29 — Auto SMS capture produces correct `SmsEvent` (sender hash, body excerpt ≤ 200 chars, simSlot, category, keyword hits) within 2 s of arrival | `Acceptance29AutoSmsCaptureTest` (`:app`) + `SmsBroadcastReceiverTest` / `AutoSmsCaptureTest` (`:feature:sms`) — Robolectric processing latency well under the spec's 2-s wall-clock budget; real-device measurement is part of Stage 9 |
+| #30 — Foreground-only content-provider sweep recovers a broadcast missed during app standby | `Acceptance30ColdLaunchSweepTest` (`:app`) + `Acceptance30SweepRecoveryTest` (`:feature:sms`) |
+| #31 — Multi-SIM `simSlot` propagates into the persisted `SmsEvent` on Android 12+ | `Acceptance31MultiSimSmsTest` (`:app` and `:feature:sms`) |
+| #32 — Denied SMS permissions fall back to manual paste without crashing | `Acceptance32DeniedSmsPermissionsTest` (`:app`) + `Acceptance32DeniedFallbackTest` (`:feature:sms`) |
+| #33 — Merged manifest does not claim the default-SMS role (`SMS_DELIVER_ACTION`); no `RECEIVE_MMS`, `RECEIVE_WAP_PUSH`, `SEND_SMS`; no receiver named `*DeliverReceiver` | `Acceptance33NoDefaultSmsRoleTest` (`:app`) + `ManifestPrivacyBoundaryTest` (`:feature:sms`) |
+| #34 — No SMS-provider writes anywhere in the codebase | `Acceptance34NoSmsProviderWriteTest` (`:app`, source-tree scan rejecting `content://sms/sent` / `/draft` / `/outbox` / `/undelivered` / `/queued` / `/conversations` URIs and any `SmsManager.getDefault` / `sendTextMessage` / `sendMultipartTextMessage` / `sendDataMessage` call surface) |
+| #45 — Manual "I had a suspicious SMS" affordance reachable in one tap when auto capture is denied | Wired in `:app` `StatusScreen` + `StatusViewModel.recordSuspiciousSmsStub()`; full Compose-UI sheet deferred to Stage 8 when the manual-entry UI lands |
+| §17.0.3 — Ongoing transparency-notification body sums **calls + SMS** through `PassiveCounters` | `Stage4NotificationBodyReflectsSmsTest` (`:app`) + `PassiveNotificationCopySumsCallsAndSmsTest` (`:feature:sms`) |
+| §20.1 — Action-log entries record sweep state changes and SMS permission grants without sender, body, phone number, URL, OTP, or user-typed text | `Stage4ActionLogTest` (`:app`) + `SmsObserverActionLogTest` (`:feature:sms`); entity-level forbidden-keys invariant enforces this at construction time |
+| §5.1 — Sender salted-hash agreement between manual paste and auto capture | `SmsEntryDigestTest` (`:core:database`) |
+| §2.1 / §16.3 — SMS body excerpt is silently truncated to 200 plaintext chars on the auto path and the cipher is ≤ 512 bytes at rest | `SmsBodyExcerptBoundaryTest` (`:feature:sms`) |
+| §2.1 / §4.2.2 — `Telephony.Sms.Inbox` projection is allowlisted to exactly five columns | `SmsColumnAllowlistTest` (`:feature:sms`) |
+
+Existing Stage-1 / Stage-2 / Stage-3 criteria the Stage 4 work strengthens:
+
+- **#5** — captures suspicious events. Stage 3 added the auto call path; Stage 4 adds the auto SMS path.
+- **#10** — risk recomputed on new event. Auto-captured `SmsEvent` flows through the same `CorrelationOrchestrator` recompute path as Stage 3 calls.
+
 ## What's still open
 
 The remaining 39 §23 criteria fall into one of the planned stages. Each will land with a corresponding test in `:app/src/test/.../acceptance/` (Robolectric + JUnit 4, the established convention).
@@ -64,7 +88,7 @@ The remaining 39 §23 criteria fall into one of the planned stages. Each will la
 | §23 # | Criterion | Lands with |
 |---:|---|---|
 | ~~#2~~ | ~~Calls observed without default-Phone role~~ | **shipped Stage 3** — see Stage 3 table above |
-| #3 | SMS observed without default-SMS role | Stage 4 |
+| ~~#3~~ | ~~SMS observed without default-SMS role~~ | **shipped Stage 4** — see Stage 4 table above |
 | #5 | New domain detection (whatever channel choice ships) | Stage 5 |
 | #7–#9 | RiskCampaign correlation across multi-day events, link strength, time decay | partly Stage 1 (correlation), partly Stage 9 (real-device timing) |
 | #10 | Recompute latency budget on a real device | Stage 9 |
@@ -77,7 +101,7 @@ The remaining 39 §23 criteria fall into one of the planned stages. Each will la
 | #23 | Question UX (3 yes/no, only at high+) wired into the pipeline | Stage 9 |
 | #24 | Educational cards (5) accessible from the home screen | Stage 8 |
 | #25 | Lookalike domain detector against ~20 KZ banks | Stage 5 |
-| #26 | Real call / SMS observation on a real device | Stage 3, Stage 4, Stage 9 |
+| ~~#26~~ | ~~Real call / SMS observation on a real device~~ | **shipped Stages 3 + 4** (Robolectric); real-device measurement is part of Stage 9 |
 | #27 | Foreground-service ongoing notification is honest about what's running | Stage 3, Stage 9 |
 | #28 | Permission denial path: app still works in degraded mode | Stage 3, Stage 4, Stage 9 |
 | #29 | OEM matrix: alert surface fires on Samsung / Xiaomi / stock Pixel | Stage 9 |

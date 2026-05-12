@@ -14,8 +14,8 @@
 |---|---|---|
 | 1 | Локальное ядро: каркас проекта, доменные сущности, детерминированный скоринг, движок корреляции, зашифрованная Room DB, резервный ввод вручную, журнал действий, демо-фикстуры | **Завершено** |
 | 2 | Декларативный движок паттернов: типизированная модель, парсер Moshi, вычислитель условий, матчер по AND-условиям, объяснитель с ≥3 причинами, хранилище состояний паттернов (Room v2), 5 встроенных в APK базовых паттернов, интеграция с оркестратором | **Завершено** |
-| 3 | Звонки — автоматический захват (`READ_PHONE_STATE` + `READ_CALL_LOG` + `TelephonyCallback`, foreground-сервис `phoneCall`) | Запланировано |
-| 4 | SMS — автоматический захват (`RECEIVE_SMS` + `READ_SMS` broadcast + сканирование content-provider) | Запланировано |
+| 3 | Звонки — автоматический захват: foreground-сервис `phoneCall`, современный `TelephonyCallback` (API 31+) + устаревший `PhoneStateListener` выбираются в рантайме, регистрация на `SubscriptionId` для мульти-SIM, чтение `CallLog` по allowlist-проекции из пяти столбцов, путь «солёный хеш» общий с ручным вводом, постоянное уведомление прозрачности §17.0.3, поток разрешений первого запуска + освобождение от оптимизации батареи | **Завершено** |
+| 4 | SMS — автоматический захват: статический в манифесте `BroadcastReceiver` для `SMS_RECEIVED_ACTION` (без роли default-SMS), `SmsContentProviderSweeper` только на переднем плане, восстанавливающий broadcast'ы, пропущенные в app standby, через allowlist-проекцию из пяти столбцов (`ADDRESS`, `BODY`, `DATE`, `SUBSCRIPTION_ID`, `_ID`) по `Telephony.Sms.Inbox`, локальные `SmsKeywordDetector` + `SmsCategoryClassifier`, путь «солёный хеш» отправителя общий с ручной вставкой, мульти-SIM `simSlot`, тело уведомления §17.0.3 суммирует звонки + SMS, кнопка «У меня была подозрительная SMS» в один тап | **Завершено** |
 | 5 | Веб-канал | Запланировано — см. [Веб-канал](Web-channel-RU) (решение открыто) |
 | 6 | Синхронизация + подпись — HTTPS-клиент только для скачивания, проверка подписи Ed25519, подписанные обновления каталога паттернов | Запланировано — см. [Пакеты обновлений и подпись](Update-packages-and-signing-RU) |
 | 7 | Экспорт — TXT / Markdown / JSON / CSV с обязательным предпросмотром редактирования | Запланировано |
@@ -116,13 +116,15 @@ CampaignRiskScore  = round(min(100,
 ### Выпущенные модули
 
 ```
-:app                 экран статуса на Compose, импортёр демо-данных, поверхность предупреждений паттернов
+:app                 экран статуса на Compose, импортёр демо-данных, поверхность предупреждений паттернов, статус-баннер §17.7 по разрешениям
 :core:domain         сущности по §16 спецификации — чистый JVM
 :core:scoring        арифметика риска по §11–12 + Приложение B — чистый JVM
 :core:correlation    корреляторы сессий и кампаний, горизонт 14 дней, интеграция pattern-provider'а — чистый JVM
-:core:database       Room v2 + SQLCipher, ручной ввод, журнал действий, очиститель по сроку хранения, pattern_state — Android-библиотека
+:core:database       Room v2 + SQLCipher, ручной ввод, журнал действий, очиститель по сроку хранения, pattern_state, CallEntryDigest и SmsEntryDigest (общая соль с авто-захватом) — Android-библиотека
 :core:demo           импортёр JSON-фикстур для сценариев §13 — Android-библиотека
 :core:patterns       декларативный движок паттернов: парсер, вычислитель условий, матчер, объяснитель, 5 встроенных в APK базовых — чистый JVM
+:feature:calls       автоматический наблюдатель звонков: foreground-сервис `phoneCall`, telephony-слушатели (современный + устаревший), `CallStateRouter`, `CallLogReader` (allowlist-проекция), `CallEventBuilder`, перечисление мульти-SIM, `RiskCounterUpdater`, постоянное уведомление §17.0.3, помощник по разрешениям, запрос освобождения от оптимизации батареи, интеграция с журналом действий — Android-библиотека
+:feature:sms         автоматический наблюдатель SMS: статический в манифесте `BroadcastReceiver` на `SMS_RECEIVED`, `SmsContentProviderSweeper` только на переднем плане, `SmsKeywordDetector` + `SmsCategoryClassifier`, `SmsEventBuilder` (солёный хеш отправителя, мульти-SIM `simSlot`), текст уведомления прозрачности §17.0.3, суммирующий звонки + SMS, интеграция с журналом действий. Без роли default-SMS, без записей в SMS-провайдер — Android-библиотека
 build-logic          композитная сборка с тремя convention-плагинами (KotlinJvm, AndroidLibrary, AndroidApplication)
 ```
 
@@ -130,8 +132,6 @@ build-logic          композитная сборка с тремя conventio
 
 ```
 :core:crypto         Keystore, проверка Ed25519, SHA-256 — Этап 6 (синхронизация) + Этап 7 (экспорт)
-:feature:calls       наблюдатель звонков (TelephonyCallback + foreground-сервис phoneCall) — Этап 3
-:feature:sms         SMS broadcast receiver + сканирование content-provider — Этап 4
 :feature:web         модуль веб-канала — Этап 5 (решение открыто: см. Web-channel.md)
 :feature:alerts      activity с full-screen intent, overlay-баннер, постоянное уведомление — Этап 9
 :feature:export      предпросмотр редактирования + писатели (TXT / Markdown / JSON / CSV) — Этап 7
