@@ -6,7 +6,7 @@
 
 Spec §23 lists 47 testable acceptance criteria. This page is the contributor-facing map: which criterion is covered today, where the test lives, and which stage adds the rest.
 
-> Status as of Stage 4 close. Updated when each subsequent stage closes.
+> Status as of Stage 5 close. Updated when each subsequent stage closes.
 
 ## Coverage today
 
@@ -81,6 +81,28 @@ Existing Stage-1 / Stage-2 / Stage-3 criteria the Stage 4 work strengthens:
 - **#5** — captures suspicious events. Stage 3 added the auto call path; Stage 4 adds the auto SMS path.
 - **#10** — risk recomputed on new event. Auto-captured `SmsEvent` flows through the same `CorrelationOrchestrator` recompute path as Stage 3 calls.
 
+### Stage 5 — manual new-site entry (T01–T37)
+
+Tests landed in `:app/src/test/.../acceptance/` (acceptance) and `:feature:web/src/test/...` (unit + boundary). The plan's per-task tests reference spec criteria #5, #18, #24, #45 and §5.4 / §16.4 / §20.1 / §22 / §2.1 directly.
+
+| Criterion (spec §23) | Test |
+|---|---|
+| #5 — Manual web entry persists `domainHash` (salted, byte-identical with `ManualEntry.WebSubmitter`), `domainCanonical` (eTLD+1), and `webRiskScore` (orchestrator-computed, not the placeholder 0) | `Acceptance5ManualWebCaptureTest` (`:app`) + `WebManualCaptureTest` (`:feature:web`) |
+| #18 — Post-site question marker (`post_site_question=triggered`) fires iff score ≥ HIGH_THRESHOLD (60); never at low / medium; also fires at critical | `Acceptance18PostSiteQuestionGatingTest` (`:app`) + `PostSiteQuestionTriggerTest` (`:feature:web`) |
+| #24 — Persisted `domainCanonical` carries none of `/`, `?`, `#`, `://`, `:`, `@`, or whitespace, across 6 adversarial inputs (paths, queries, fragments, ports, userinfo, mixed case) | `Acceptance24NoFullUrlTest` (`:app`) + `DomainNormalizerBoundaryTest` (`:feature:web`) |
+| #45 — Manual "I had a suspicious site" affordance reaches the action log in one tap from the home screen | `Acceptance45ManualSiteButtonTest` (`:app`) |
+| §5.4 — Levenshtein-≤-2 lookalike detection against the in-APK KZ banks / authorities / telecoms catalog | `LookalikeDetectorTest` (`:feature:web`); seed-catalog invariants in `LookalikeSeedCatalogTest` |
+| §16.4 — Canonical-form character-class invariant on persisted rows from every capture path | `WebEventCanonicalInvariantTest` (`:core:domain`) + cross-capture-path fixtures in the Stage 5 acceptance tests |
+| §20.1 — Action log carries no domain / seed / URL / typed input; only state markers (`marker`, `distance`, `outcome`) survive on every web-pipeline emission | `WebActionLogBoundaryTest` (`:feature:web`) + `Stage5ActionLogTest` (`:app`) |
+| §20.1 — `LookalikeMatch.toString` deliberately omits typed input and matched seed; only distance survives | `LookalikeMatchToStringTest` (`:feature:web`) |
+| §22 Stage-5 budget — `:feature:web` normalizer + detector + resolver are pure-Kotlin / no Android deps, so deterministic-fixture tests run in the JVM test layer in milliseconds | `DomainNormalizerTest`, `LookalikeDetectorTest`, `DomainStatusResolverTest` (`:feature:web`) |
+| §2.1 source scan — no `Intent.ACTION_VIEW`, no `HttpURLConnection`, no raw `URL(`, no `OkHttp` / `Retrofit` / `Volley`, no `WebView` / `WebViewClient` / `loadUrl` / `loadData` in `feature/web/src/main` or `app/src/main` | `Acceptance5NoUrlFetchTest` (`:app`) — source-tree scan that allows matches in comments only, never in executable source |
+
+Existing Stage-1 / Stage-2 / Stage-3 / Stage-4 criteria the Stage 5 work strengthens:
+
+- **#5** — captures suspicious events. Stage 5 adds the manual web path; the `WebEvent` flows through the same `CorrelationOrchestrator` recompute path as auto-captured calls and SMS.
+- **#10** — risk recomputed on new event. Manually-captured `WebEvent` triggers the same recompute path Stage 1 wired up.
+
 ## What's still open
 
 The remaining 39 §23 criteria fall into one of the planned stages. Each will land with a corresponding test in `:app/src/test/.../acceptance/` (Robolectric + JUnit 4, the established convention).
@@ -89,7 +111,7 @@ The remaining 39 §23 criteria fall into one of the planned stages. Each will la
 |---:|---|---|
 | ~~#2~~ | ~~Calls observed without default-Phone role~~ | **shipped Stage 3** — see Stage 3 table above |
 | ~~#3~~ | ~~SMS observed without default-SMS role~~ | **shipped Stage 4** — see Stage 4 table above |
-| #5 | New domain detection (whatever channel choice ships) | Stage 5 |
+| ~~#5~~ | ~~New domain detection (whatever channel choice ships)~~ | **shipped Stage 5** — manual capture path; automatic capture (VPN / a11y / DNS) stays post-MVP per §4.3. See Stage 5 table above. |
 | #7–#9 | RiskCampaign correlation across multi-day events, link strength, time decay | partly Stage 1 (correlation), partly Stage 9 (real-device timing) |
 | #10 | Recompute latency budget on a real device | Stage 9 |
 | #11 | Critical-risk → full-screen alert latency targets | Stage 9 |
@@ -100,7 +122,7 @@ The remaining 39 §23 criteria fall into one of the planned stages. Each will la
 | #22 | Trusted / suspicious local lists work without network | Stage 8 |
 | #23 | Question UX (3 yes/no, only at high+) wired into the pipeline | Stage 9 |
 | #24 | Educational cards (5) accessible from the home screen | Stage 8 |
-| #25 | Lookalike domain detector against ~20 KZ banks | Stage 5 |
+| ~~#25~~ | ~~Lookalike domain detector against ~20 KZ banks~~ | **shipped Stage 5** — `LookalikeDetector` + 18-entry KZ banks / authorities / telecoms `LookalikeSeedCatalog`. See Stage 5 table above. |
 | ~~#26~~ | ~~Real call / SMS observation on a real device~~ | **shipped Stages 3 + 4** (Robolectric); real-device measurement is part of Stage 9 |
 | #27 | Foreground-service ongoing notification is honest about what's running | Stage 3, Stage 9 |
 | #28 | Permission denial path: app still works in degraded mode | Stage 3, Stage 4, Stage 9 |

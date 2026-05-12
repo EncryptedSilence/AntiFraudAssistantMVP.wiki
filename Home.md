@@ -16,7 +16,7 @@ This is the entry point for project documentation. The repository's [README](htt
 | 2 | Declarative pattern engine: typed model, Moshi parser, condition evaluator, AND-of-conditions matcher, ≥3-reasons explainer, pattern state storage (Room v2), 5 in-APK seed patterns, orchestrator integration | **Complete** |
 | 3 | Calls — automatic capture: foreground service `phoneCall`, modern `TelephonyCallback` (API 31+) + legacy `PhoneStateListener` selected at runtime, per-`SubscriptionId` multi-SIM registration, `CallLog` reader with allowlisted five-column projection, salted-hash path shared with manual entry, §17.0.3 ongoing transparency notification, first-run permission flow + battery-optimization exemption | **Complete** |
 | 4 | SMS — automatic capture: manifest-static `BroadcastReceiver` for `SMS_RECEIVED_ACTION` (no default-SMS role), foreground-only `SmsContentProviderSweeper` recovering broadcasts missed during app standby via a five-column allowlisted projection (`ADDRESS`, `BODY`, `DATE`, `SUBSCRIPTION_ID`, `_ID`) over `Telephony.Sms.Inbox`, local `SmsKeywordDetector` + `SmsCategoryClassifier`, salted-hash sender path shared with manual paste, multi-SIM `simSlot`, §17.0.3 notification body sums calls + SMS, "I had a suspicious SMS" manual button reachable in one tap | **Complete** |
-| 5 | Web channel | Planned — see [Web channel](Web-channel) (decision open) |
+| 5 | Web channel — manual capture pipeline: deterministic eTLD+1 normalization via a curated in-APK public-suffix snapshot, Levenshtein-≤-2 lookalike detection over 18 KZ banks / authorities / telecoms, salted-hash domain identity (`WebEntryDigest`) shared byte-for-byte with `ManualEntry.WebSubmitter`, seen-list checker (`NEW` / `SUSPICIOUS` / `KNOWN`), `WebManualCapture` orchestrator, action log carrying only state markers + Levenshtein distance (never the domain / seed / URL / typed input), `PostSiteQuestionTrigger` recording the §5.5.1 high+ trigger marker, Compose `WebEntrySheet` + "I had a suspicious site" home-screen button. Manual-only per v2 §4.3 — no new permissions, no network I/O, no `WebView` / `Intent.ACTION_VIEW` / HTTP fetcher anywhere in production sources | **Complete** |
 | 6 | Sync + signing — HTTPS download-only client, Ed25519 signature verification, signed pattern catalog updates | Planned — see [Update packages and signing](Update-packages-and-signing) |
 | 7 | Export — TXT / Markdown / JSON / CSV with mandatory redaction preview | Planned |
 | 8 | Settings UX — sensitivity, retention, permission state, pattern enable/disable UI | Planned |
@@ -40,7 +40,7 @@ Real users will not paste their calls or SMS into a fraud-detection app. Manual 
 |---|---|---|
 | Calls (incoming, outgoing, missed) | `TelephonyCallback.CallStateListener` + call-log read on idle | `READ_PHONE_STATE`, `READ_CALL_LOG`, `FOREGROUND_SERVICE_PHONE_CALL` |
 | SMS (incoming) | `BroadcastReceiver` for `SMS_RECEIVED_ACTION`, plus a content-provider sweep to recover broadcasts missed during app standby | `RECEIVE_SMS`, `READ_SMS` |
-| New domains | Decision currently open: VPN-based DNS sinkhole, accessibility-based address-bar reading, or accepted blind spot. See [Web channel](Web-channel). | t.b.d. |
+| New domains | Manual entry via the home-screen "I had a suspicious site" button — `WebManualCapture` runs eTLD+1 normalization + lookalike detection on the typed string and persists a `WebEvent` keyed by salted-hash domain identity. Automatic capture (VpnService / accessibility / DNS) remains deferred to post-MVP per §4.3. See [Web channel](Web-channel). | none — manual-only |
 
 What the app explicitly does **not** do:
 
@@ -125,6 +125,7 @@ Stage 2 ships five in-APK seed patterns covering bank-fraud, authority-spoof, de
 :core:patterns       declarative pattern engine: parser, condition evaluator, matcher, explainer, 5 in-APK seeds — pure JVM
 :feature:calls       auto call observer: foreground service `phoneCall`, telephony listeners (modern + legacy), `CallStateRouter`, `CallLogReader` (allowlisted projection), `CallEventBuilder`, multi-SIM enumeration, `RiskCounterUpdater`, §17.0.3 ongoing notification, permission helper, battery-optimization prompt, action-log integration — Android library
 :feature:sms         auto SMS observer: manifest-static `SMS_RECEIVED` `BroadcastReceiver`, foreground-only `SmsContentProviderSweeper`, `SmsKeywordDetector` + `SmsCategoryClassifier`, `SmsEventBuilder` (salted-hash sender, multi-SIM `simSlot`), §17.0.3 transparency-notification copy that sums calls + SMS, action-log integration. No default-SMS role, no SMS-provider writes — Android library
+:feature:web         manual web-channel observer: `DomainNormalizer` (eTLD+1 reduction over a 14-entry in-APK public-suffix snapshot), `LookalikeDetector` (two-row Levenshtein ≤ 2 over an 18-entry KZ banks / authorities / telecoms seed catalog), `WebEntryDigest` (salted-hash domain identity shared with `ManualEntry.WebSubmitter`), `DomainSeenChecker` + `DomainStatusResolver` (`NEW` / `SUSPICIOUS` / `KNOWN`), `WebManualCapture` orchestrator, `WebObserverActionLog` (state markers + Levenshtein distance only), `PostSiteQuestionTrigger`. No permissions, no network, no `WebView` — Android library
 build-logic          composite build with three convention plugins (KotlinJvm, AndroidLibrary, AndroidApplication)
 ```
 
@@ -132,7 +133,6 @@ build-logic          composite build with three convention plugins (KotlinJvm, A
 
 ```
 :core:crypto         Keystore, Ed25519 verify, SHA-256 — Stage 6 (sync) + Stage 7 (export)
-:feature:web         web-channel module — Stage 5 (decision open: see Web-channel.md)
 :feature:alerts      full-screen intent activity, overlay banner, ongoing notification — Stage 9
 :feature:export      redaction preview + writers (TXT / Markdown / JSON / CSV) — Stage 7
 :feature:settings    sensitivity, retention, permission state — Stage 8
@@ -154,13 +154,13 @@ The MVP scope is intentionally narrow. Features marked **post-MVP** are valuable
 - real-time intervention surface (full-screen notification + overlay banner + ongoing notification)
 - pause-before-dangerous-action modal at critical risk
 - educational cards (5)
-- lookalike-domain Levenshtein check against ~20 known KZ banks and services
+- lookalike-domain Levenshtein check against an in-APK catalog of 18 KZ banks / authorities / telecoms (Stage 5, manual capture path)
 - redaction-preview-mandatory export to TXT / Markdown / JSON / CSV
 - demo data import for pilot demonstrations
 
 ### Post-MVP
 
-- web-channel detection (decision pending: VpnService vs accessibility vs documented blind spot)
+- automatic web-channel capture (decision pending: VpnService vs accessibility vs documented blind spot) — Stage 5 shipped the manual capture path; automatic capture stays post-MVP per §4.3
 - default-SMS role for SMS-provider writes (only if the product later needs to write to the inbox)
 - default-Phone or default-Call-Screening roles (only if blocking / pre-screening is added)
 - SMS format-authenticity module (signed local catalog of canonical bank / authority SMS templates, format-deviation scoring without AI)
@@ -195,7 +195,7 @@ Pages cover one concept each. Stubs are explicit about what is decided vs. what 
 - [Pattern engine](Pattern-engine) — matcher semantics, weight cap, explainability surface. Reflects Stage 2 reality.
 - [Privacy boundaries](Privacy-boundaries) — the §2.1 hard rules and the tests that prove they hold.
 - [Permissions and onboarding](Permissions-and-onboarding) — what each permission unlocks, what is requested when, what happens on denial. Stub.
-- [Web channel](Web-channel) — VPN sinkhole vs. accessibility vs. accepted blind spot. **Decision open.**
+- [Web channel](Web-channel) — Stage 5 design doc: manual-only capture pipeline (normalizer, lookalike detector, seen-list checker, action log without domain/seed/URL). Automatic-capture channel (VPN / DNS / accessibility) still deferred to post-MVP per §4.3.
 - [Real-time alert surface](Real-time-alert-surface) — channel configuration, full-screen-intent activity, overlay banner, OEM matrix. Stub.
 - [Update packages and signing](Update-packages-and-signing) — package format, Ed25519 verification, rollback semantics. Stub.
 - [Acceptance test plan](Acceptance-test-plan) — §23's 47 testable criteria mapped to automated and manual checks.

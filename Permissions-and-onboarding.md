@@ -1,10 +1,10 @@
-# Permissions and onboarding — **Stages 3 + 4 shipped; Stage 9 still planned**
+# Permissions and onboarding — **Stages 3 + 4 + 5 shipped; Stage 9 still planned**
 
 **Language / Тіл / Язык:** English · [Русский](Permissions-and-onboarding-RU) · [Қазақша](Permissions-and-onboarding-KK)
 
 ---
 
-> Stage status: **Stages 3 (calls) and 4 (SMS) shipped; Stage 9 (alert surface) still planned.** Spec Appendix C is the authoritative permission matrix. This page is the UX-side companion: what gets requested, when, what the rationale screen says, and what happens when the user denies.
+> Stage status: **Stages 3 (calls), 4 (SMS), and 5 (web — no new permissions) shipped; Stage 9 (alert surface) still planned.** Spec Appendix C is the authoritative permission matrix. This page is the UX-side companion: what gets requested, when, what the rationale screen says, and what happens when the user denies.
 
 ## Stage 1 + Stage 2 baseline
 
@@ -46,6 +46,19 @@ What's shipped:
 - The §17.0.3 ongoing transparency notification body now sums calls + SMS through the extended `PassiveCounters`. Importance, sound, and vibration settings are unchanged from Stage 3 (`IMPORTANCE_LOW`, no sound, no vibration).
 - Acceptance gates: `Acceptance32DeniedSmsPermissionsTest` (`:app`) and `Acceptance32DeniedFallbackTest` (`:feature:sms`) confirm that denied / partial state never crashes the app and falls back to manual paste; `Acceptance33NoDefaultSmsRoleTest` (`:app`) and `ManifestPrivacyBoundaryTest` (`:feature:sms`) pin the merged manifest's "no default-SMS role" boundary.
 
+## Stage 5 — web (shipped, no new permissions)
+
+Stage 5 ships the manual web-channel observer and introduces **no** new runtime or manifest permissions. The web channel is manual-only per v2 §4.3 — the spec keeps the automatic-capture channel decision (VPN / DNS interception / accessibility) open as a post-MVP item, and Stage 5 honors that by shipping the data model + capture pipeline + privacy contract without committing to any of those open channel options. Onboarding order is unchanged from Stage 4 (notifications → `READ_PHONE_STATE` → `READ_CALL_LOG` → `RECEIVE_SMS` → `READ_SMS`); there is no Stage 5 step.
+
+What changes on the home screen:
+
+- The §17.7 permission banner does **not** gain a third "Auto web capture" row — there is no web permission to display, and the channel is manual-only.
+- A new counter row reads *"Web visits captured: N"*, parallel to the Stage 3 call counter and Stage 4 SMS counter; it is driven by `WebEventRepository.listSince(EPOCH).count()` via the existing `StatusViewModel`.
+- A new **"I had a suspicious site"** button (§23 #45) sits next to the Stage 3 "I had a suspicious call" and Stage 4 "I had a suspicious SMS" affordances, reachable in one tap from the home screen. Tapping it opens a minimal Compose `WebEntrySheet` (single text field + Submit / Cancel) that drives the full `WebManualCapture` pipeline (normalize → seen-check → lookalike → resolve `DomainStatus` → score → persist).
+- Action-log markers from the web pipeline (`manualSubmitted`, `lookalikeTriggered(distance)`, `questionTriggered`, `manual_site_button_tapped`) flow through the existing `ApplicationActionLogger` and carry no domain / seed / URL / typed input by construction.
+
+The §17.0.3 ongoing transparency notification body is unchanged in Stage 5 — it still reads *"Last 24 h: N events, M alerts."* and still sums calls + SMS through `PassiveCounters`. The web count surfaces only on the status screen for now; folding it into the notification body is a Stage 6 home-screen UX consolidation.
+
 ## Permission matrix (per Appendix C)
 
 | Permission | Stage | Purpose | Granular consent? | Denial degradation |
@@ -58,6 +71,7 @@ What's shipped:
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | **3 (shipped)** | used by the battery-optimization-exemption intent | install-time | exemption not granted; status screen surfaces a warning; the service may be killed in the background |
 | `RECEIVE_SMS` | **4 (shipped)** | receive `SMS_RECEIVED_ACTION` broadcasts (not the default-SMS-app-only `SMS_DELIVER_ACTION`) | yes — single rationale | observer stays off; status banner says "Auto SMS capture: partial — some permissions missing"; manual-paste button reachable in one tap |
 | `READ_SMS` | **4 (shipped)** | foreground-only content-provider sweep over `Telephony.Sms.Inbox` to recover broadcasts missed during app standby | yes — separate rationale | partial: live broadcasts still arrive, sweep recovery does not |
+| *(no new permission)* | **5 (shipped, no permission)** | manual web-channel capture — `WebManualCapture` pipeline driven by a Compose entry sheet, no automatic capture | n/a — manual-only per §4.3 | n/a — channel is already opt-in by tap |
 | `USE_FULL_SCREEN_INTENT` (Android 14+) | 9 | full-screen-intent activity | install-time, but Android 14+ may require user toggle in Settings | overlay-only at critical level |
 | `SYSTEM_ALERT_WINDOW` | 9 | overlay banner at critical | yes — special permission with system Settings flow | full-screen intent only |
 | `FOREGROUND_SERVICE_DATA_SYNC` | 6 / 9 | sync + alert service type | install-time | n/a |
