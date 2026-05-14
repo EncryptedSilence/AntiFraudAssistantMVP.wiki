@@ -1,10 +1,10 @@
-# Permissions and onboarding — **Stages 3 + 4 + 5 shipped; Stage 9 still planned**
+# Permissions and onboarding
 
 **Language / Тіл / Язык:** English · [Русский](Permissions-and-onboarding-RU) · [Қазақша](Permissions-and-onboarding-KK)
 
 ---
 
-> Stage status: **Stages 3 (calls), 4 (SMS), and 5 (web — no new permissions) shipped; Stage 9 (alert surface) still planned.** Spec Appendix C is the authoritative permission matrix. This page is the UX-side companion: what gets requested, when, what the rationale screen says, and what happens when the user denies.
+> Stage status: **Stages 3 (calls), 4 (SMS), 5 (web — no new permissions), 8 (onboarding flow), and 9 (alert permissions) all shipped.** Spec Appendix C is the authoritative permission matrix and §22 Stage 8 is the authoritative onboarding order. This page is the UX-side companion: what gets requested, when, what the rationale screen says, and what happens when the user denies.
 
 ## Stage 1 + Stage 2 baseline
 
@@ -59,6 +59,54 @@ What changes on the home screen:
 
 The §17.0.3 ongoing transparency notification body is unchanged in Stage 5 — it still reads *"Last 24 h: N events, M alerts."* and still sums calls + SMS through `PassiveCounters`. The web count surfaces only on the status screen for now; folding it into the notification body is a Stage 6 home-screen UX consolidation.
 
+## Stage 8 — onboarding flow (shipped)
+
+Stage 8 ships the multi-screen onboarding flow that Stage 3 deferred. The flow is data-driven by a pure `OnboardingSequencer` in `:feature:settings`, and the host UI is `OnboardingRoute` + `OnboardingViewModel` in `:app`. First-launch routing: when `UserSettings.onboardingCompleted = false`, `AntifraudApp`'s `NavHost` routes to `OnboardingRoute` instead of `HomeRoute`. Completion sets `onboardingCompleted = true` and routes to `HomeRoute`.
+
+### The seven-step order
+
+Per §22 Stage 8 the order is literal and sequential, never bulk-requested. `OnboardingSequencer.steps()` returns the SDK-applicable subset; `nextStep(grantedSoFar)` returns the next required step or `null` when complete.
+
+1. **Notifications** — `POST_NOTIFICATIONS` on Android 13+. Justification: *"Lets us show fraud alerts and the ongoing 'watching for fraud signals' notification."* Skipped on Android 12 and earlier. Denial path: §4.4.3 loud failure (Stage 9 — permanent in-app red banner, active monitoring reported as disabled). See [Real-time alert surface](Real-time-alert-surface).
+2. **Phone** — `READ_PHONE_STATE`. Justification: *"Lets us see when a call starts and ends so we can warn you while it's happening."* Denial path: auto call capture stays off; status banner says *"Auto call capture: partial — some permissions missing"*; manual-entry button reachable in one tap.
+3. **Call log** — `READ_CALL_LOG`. Justification: *"Lets us see the calling number after the call ends to detect lookalikes and repeats."* Denial path: same as Phone (Phone-only is a `PARTIAL` state).
+4. **SMS** — `RECEIVE_SMS` + `READ_SMS` requested as a single rationale step. Justification: *"Lets us scan incoming SMS for fraud keywords and authority spoofing — never to read normal conversations."* Denial path: auto SMS capture off; manual paste reachable in one tap.
+5. **Full-screen intent** (Android 14+ only). Justification copy comes from `AlertPermissionRequester.justifications` in `:feature:alerts` — Stage 8 mirrors the two strings into `strings.xml` byte-for-byte so the rationale shown matches the canonical Stage 9 phrasing. Skipped on Android 13 and earlier. Denial path: fall through to heads-up `IMPORTANCE_HIGH` notification (Stage 9 `FullScreenIntentPermissionGate`).
+6. **Overlay window** — `SYSTEM_ALERT_WINDOW` (special permission via `Settings.ACTION_MANAGE_OVERLAY_PERMISSION`). Justification copy also from `AlertPermissionRequester.justifications`. Denial path: skip the overlay banner entirely; full-screen alert still fires (Stage 9 `OverlayGate`).
+7. **Battery-optimization exemption** — existing `BatteryOptimizationPrompt.intent(...)` from Stage 3. Justification: *"Lets us keep watching for fraud signals when the screen is off."* Denial path: status screen warning that the foreground service may be killed in the background.
+
+### Per-step UX contract
+
+Each step in `OnboardingRoute`:
+
+- Shows the step's title + one-line plain-language justification + a step counter (*"Step 3 of 6"* on Android 14+ where all steps apply; *"Step 3 of 4"* on Android 12 where notifications and full-screen intent are skipped).
+- Renders three actions: **Grant** (kicks off the system permission request or the relevant `Settings.ACTION_…` deep-link), **Skip** (records `PERMISSION_DENIED` and advances), and an implicit **Back** through `OnboardingSequencer`'s pure transitions.
+- Records the result via `OnboardingViewModel.grantCurrent()` / `skipCurrent()`. For the two Stage-9-owned permissions (full-screen intent, overlay) the viewmodel routes the result through `AlertPermissionResultLogger.log(actionLogger, "android.permission.USE_FULL_SCREEN_INTENT" | "android.permission.SYSTEM_ALERT_WINDOW", granted)` so the action log carries the canonical Android permission name regardless of how the UI surfaced the request. For the other steps it writes a generic `PERMISSION_GRANTED` / `PERMISSION_DENIED` with `step=<step_name>`.
+- Surfaces no marketing copy, no account flow, no terms-of-service screen. §23 #2 forbids a registration prompt; `Acceptance2NoRegistrationOnFirstLaunchTest` pins this end-to-end.
+
+### Resolved Stage 8 decisions
+
+The open Stage-8 / Stage-9 questions from earlier drafts of this page are now resolved:
+
+- **Order of asks.** Sequential, in the §22 Stage 8 literal order. Bulk-request was rejected because each step needs its own justification card.
+- **Rationale-screen copy.** English ships now; `values-ru/` and `values-kk/` stubs land as empty resources, to be populated by translation per §24 #11.
+- **Permission revocation handling.** When the user revokes a permission later, `MainActivity.onResume` re-reads `CallObserverPermissions` / `SmsObserverPermissions` and the §17.7 banner updates. The user can re-run onboarding for any step via Privacy → *Reset permissions* — which clears `UserSettings.onboardingCompleted` so the next launch routes back through `OnboardingRoute`.
+- **Battery-saver / Doze interaction.** Step 7 explicitly. The trade-off copy is honest: *"Without this, Android may kill the watcher when the screen is off."*.
+- **First-run demo.** Out of scope for onboarding — the demo importer is a Settings-screen affordance, not a first-launch detour. Onboarding's job is to get the user to a working passive-state Home screen with consent.
+
+`OnboardingSdkAwareSequenceTest` (`:app/src/test/.../acceptance/`) pins the SDK-aware ordering: on a Robolectric `Build.VERSION.SDK_INT = 34` the sequencer returns the seven steps; on `SDK_INT = 33` it returns six (no full-screen intent); on `SDK_INT = 28` it returns five (no notifications, no full-screen intent).
+
+## Stage 9 — alert permissions (shipped)
+
+Stage 9 introduces the alert surface (see [Real-time alert surface](Real-time-alert-surface)). The two new permissions and the runtime-gate helpers all live in `:feature:alerts`:
+
+- **`USE_FULL_SCREEN_INTENT`** — install-time on Android 13 and earlier; on Android 14+ the user must additionally toggle *Allow full-screen notifications* in the app's notification settings. `FullScreenIntentPermissionGate.allow(context)` returns the live state via `NotificationManager.canUseFullScreenIntent()`. Denial path: full-screen alert is replaced by a heads-up `IMPORTANCE_HIGH` notification on the `antifraud_critical` channel.
+- **`SYSTEM_ALERT_WINDOW`** — special permission granted via `Settings.ACTION_MANAGE_OVERLAY_PERMISSION`. `Settings.canDrawOverlays(context)` returns the live state. Denial path: the overlay banner is silently skipped; the full-screen alert still fires.
+
+The §4.4.3 "loud failure" rule is the privacy-friendly stance on the *primary* permission: when `POST_NOTIFICATIONS` is denied (Android 13+), Stage 9's `NotificationPermissionGate.allow(context)` returns `false`, the Home screen shows a permanent in-app red banner *"Notifications disabled — alerts cannot fire."*, and active monitoring is reported as disabled. The app does not silently degrade. `Stage9LoudFailureBannerTest` pins this.
+
+`PACKAGE_USAGE_STATS` is **not** requested. The `RelevantForegroundAppDetector` (overlay-banner foreground-app gate) uses `UsageStatsManager` when the permission happens to be granted by the user, and falls back to a coarse `ActivityManager` detection when it is not. Stage 9 does not deep-link to `Settings.ACTION_USAGE_ACCESS_SETTINGS`; the fallback path is good enough for MVP.
+
 ## Permission matrix (per Appendix C)
 
 | Permission | Stage | Purpose | Granular consent? | Denial degradation |
@@ -72,42 +120,23 @@ The §17.0.3 ongoing transparency notification body is unchanged in Stage 5 — 
 | `RECEIVE_SMS` | **4 (shipped)** | receive `SMS_RECEIVED_ACTION` broadcasts (not the default-SMS-app-only `SMS_DELIVER_ACTION`) | yes — single rationale | observer stays off; status banner says "Auto SMS capture: partial — some permissions missing"; manual-paste button reachable in one tap |
 | `READ_SMS` | **4 (shipped)** | foreground-only content-provider sweep over `Telephony.Sms.Inbox` to recover broadcasts missed during app standby | yes — separate rationale | partial: live broadcasts still arrive, sweep recovery does not |
 | *(no new permission)* | **5 (shipped, no permission)** | manual web-channel capture — `WebManualCapture` pipeline driven by a Compose entry sheet, no automatic capture | n/a — manual-only per §4.3 | n/a — channel is already opt-in by tap |
-| `USE_FULL_SCREEN_INTENT` (Android 14+) | 9 | full-screen-intent activity | install-time, but Android 14+ may require user toggle in Settings | overlay-only at critical level |
-| `SYSTEM_ALERT_WINDOW` | 9 | overlay banner at critical | yes — special permission with system Settings flow | full-screen intent only |
-| `FOREGROUND_SERVICE_DATA_SYNC` | 6 / 9 | sync + alert service type | install-time | n/a |
-| `INTERNET` | 6 | sync client | install-time | sync disabled |
+| `USE_FULL_SCREEN_INTENT` | **9 (shipped)** | full-screen-intent target activity (`CriticalAlertActivity`) | install-time on ≤ 13; user-toggled in app notification Settings on Android 14+ | full-screen alert replaced by heads-up `IMPORTANCE_HIGH` notification on the `antifraud_critical` channel; verified by `FullScreenIntentPermissionGateTest` |
+| `SYSTEM_ALERT_WINDOW` | **9 (shipped)** | overlay banner at critical (`OverlayBannerActivity`) — three-condition gate (band + permission + relevant foreground app) | yes — special permission via `Settings.ACTION_MANAGE_OVERLAY_PERMISSION` | overlay silently skipped; full-screen surface still fires; app does not crash; verified by `OverlayDeniedFullScreenStillFiresTest` |
+| `INTERNET` | **6 (shipped)** | sync client | install-time; declared exclusively in `:core:sync`'s manifest | sync stays at `SyncOutcome.Disabled` (default `enabled = false`) |
 
 Explicitly **not** requested: `RECORD_AUDIO`, `CAMERA`, accessibility role, default-Phone role, default-SMS role, default-Call-Screening role, `BIND_INCALL_SERVICE`, `BIND_SCREENING_SERVICE`, `CALL_PHONE`, `PROCESS_OUTGOING_CALLS`, `SEND_SMS`, `RECEIVE_MMS`, `RECEIVE_WAP_PUSH`, `WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`. See [Privacy boundaries](Privacy-boundaries).
-
-## Onboarding UX (open)
-
-The first-launch flow needs to:
-
-1. Explain what the app does in plain language. No marketing.
-2. Walk through each runtime permission as it's relevant — never bulk-request.
-3. For each permission: show what unlocks if granted, what degrades gracefully if denied. The user must be able to deny without breaking the app.
-4. Show an honest estimate of "what this app is observing right now" (the always-running ongoing notification mirrors this — see [Real-time alert surface](Real-time-alert-surface)).
-5. Let the user revisit any permission decision later from Settings.
-
-Open questions for Stage 8 (Settings) and Stage 9 (alert surface):
-
-- **Order of asks.** Should permissions be requested sequentially during onboarding, or lazily as features are first used? Lazy is friendlier but bumps the first-real-use experience with a system dialog.
-- **Rationale-screen copy.** §24 #11 — Russian primary, KZ + EN added post-MVP. The first-pass copy will be a placeholder until UX review.
-- **Permission revocation handling.** When the user revokes a permission later, the app needs to detect this on next foreground entry and show a degraded-state banner rather than silently failing.
-- **Battery-saver / Doze interaction.** Some OEM battery savers stop foreground services aggressively. Does onboarding nudge the user to whitelist the app, and if so, how does the copy explain the trade-off honestly?
-- **First-run demo.** Stage 1 already ships a demo-data button that produces synthetic events without any permissions. Should onboarding offer to run that demo immediately so the user sees value before being asked for anything?
 
 ## Out of scope for this page
 
 - The actual alert surface — that lives in [Real-time alert surface](Real-time-alert-surface).
 - The §17 home-screen layout. Pinned passive-first per §17.1; the permission state surfaces there as a status row.
-- The settings UX for sensitivity, retention, and pattern enable/disable. Stage 8.
+- The Settings-screen toggles for sensitivity / module enable / educational cards / advanced rules — that lives in `:feature:settings` and surfaces via `SettingsRoute`.
 
-## When this page becomes a design doc
+## When this page changes
 
-When Stages 3, 4, 8, and 9 each ship, fill in:
+Update on any of:
 
-- the actual rationale-screen copy for each permission (after UX review);
-- screenshots of the onboarding flow per OEM;
-- the test plan for granted-vs-denied behavior on each permission;
-- the privacy-boundary test that confirms denied-permission code paths cannot exfiltrate via a fallback (e.g. a denied SMS read does not silently fall back to a clipboard scrape).
+- a new permission is declared in a module manifest (rare — see [Privacy boundaries](Privacy-boundaries) for the §2.1 list of permissions that are forbidden by construction);
+- the onboarding order changes (any change here triggers an `OnboardingSdkAwareSequenceTest` update);
+- a denial path's degradation behavior changes (e.g. a new banner copy, a new fallback notification channel);
+- an OEM-specific deep-link is added to a Settings step.

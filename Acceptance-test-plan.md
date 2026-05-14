@@ -6,7 +6,7 @@
 
 Spec §23 lists 47 testable acceptance criteria. This page is the contributor-facing map: which criterion is covered today, where the test lives, and which stage adds the rest.
 
-> Status as of Stage 5 close. Updated when each subsequent stage closes.
+> Status as of Stage 9 close. The MVP-scoped §23 criteria are all gated by automated tests; remaining open rows are post-MVP per §24 or are device-only verifications that the JVM harness cannot replace.
 
 ## Coverage today
 
@@ -102,6 +102,76 @@ Existing Stage-1 / Stage-2 / Stage-3 / Stage-4 criteria the Stage 5 work strengt
 
 - **#5** — captures suspicious events. Stage 5 adds the manual web path; the `WebEvent` flows through the same `CorrelationOrchestrator` recompute path as auto-captured calls and SMS.
 - **#10** — risk recomputed on new event. Manually-captured `WebEvent` triggers the same recompute path Stage 1 wired up.
+
+### Stage 6 — sync + signing (T01–T57)
+
+Tests landed in `:core:crypto/src/test/...` (Ed25519 + canonical JSON + archive reader + verifier), `:core:sync/src/test/...` (downloader, store, settings, orchestrator, local importer, boundary), and `:app/src/test/.../acceptance/`. The plan's per-task tests reference spec criteria #1, #4, #20, §7.4, §7.5, §20.1, §2.1 directly.
+
+| Criterion (spec §23) | Test |
+|---|---|
+| #1 — App launches and functions in airplane mode; sync state is sealed-off (`enabled=false / lastSyncAt=null / lastSyncResult=null` on fresh install; toggling on does not itself fire a network call) | `Acceptance1AirplaneModeUnchangedTest` (`:app`) |
+| #4 — Zero outbound network traffic on default install: `SyncOrchestrator.runOnce` returns `SyncOutcome.Disabled` *before* the downloader is constructed when `SyncSettings.enabled = false` | `Acceptance4ZeroEgressDefaultTest` (`:app`, Robolectric — real `SyncOrchestrator` + throwing-downloader stub; defaults make the stub unreachable) |
+| #20 — `Repositories.wipeAll(bundleStore = …)` clears the synced bundle store via the `BundleStoreLike` shim, in addition to the Stage-1 storage surfaces | `RepositoriesWipeAllBundleStoreTest` (`:core:database`) |
+| §2.1 — `INTERNET` declared exclusively in `:core:sync`'s manifest; no telemetry SDK literal anywhere in production sources | `Acceptance2NoTelemetrySdkTest` (`:app`, JVM source-tree scan + merged-manifest scan) |
+| §7.4 — `BundleVerifier` enforces the four checks in order (signature → per-file SHA-256 → supported `schemaVersion` → `minAppVersion`) and is all-or-nothing | `BundleVerifierTest` (`:core:crypto`) — each failure mode produces its own sealed-class variant |
+| §7.4 — N=1 rollback semantics: activating a new bundle rotates `current` → `previous`; the older `previous` slot is overwritten; staging-and-rename activation is atomic | `BundleStoreTest` (`:core:sync`) |
+| §7.5 — `local` channel tags imports `channel=local` regardless of manifest `source` field; the same verifier pipeline runs for both channels | `LocalBundleImporterTest` (`:core:sync`) |
+| §20.1 — Sync action log carries only step labels (`sync_completed`, `sync_failed`, `local_bundle_imported`) and allowlisted key/value pairs; pins a forbidden-key set (`url`, `domain`, `host`, `ip`, `exception`, `message`, `cause`, `stacktrace`, `code`, `body`) and rejects URL / host / port substrings in any value | `SyncActionLogBoundaryTest` (`:core:sync`) |
+| §7.5 — `SeedPatternLoader` overlays `filesDir/sync/current/patterns/*.json` onto the in-APK seed catalog and falls back to seeds when the overlay is absent | `SeedPatternLoaderTest` (`:core:sync`) |
+
+### Stage 7 — export (T01–T40)
+
+Tests landed in `:feature:export/src/test/...` and `:app/src/test/.../acceptance/`. Three §8.2 categories × four §8.5 wire formats × three §8.4 anonymization options. The per-task tests reference spec criteria #1, #15, #16, #20, §2.1, §8, §16.10, §17.5 directly.
+
+| Criterion (spec §23) | Test |
+|---|---|
+| #1 — Export works in airplane mode; the redaction-preview-then-write path requires no network | `Acceptance1ExportOfflineTest` (`:app`) |
+| #15 — The bytes the writer emits to the SAF document equal the bytes `ExportOrchestrator.preview(...)` rendered, on every §8.2 category × §8.5 format × §8.4 anonymization combination — SHA-256 byte-equality at every cell | `Acceptance15PreviewBytesEqualWrittenBytesTest` (`:app` — exhaustive 3 × 4 × 3 sweep) |
+| #16 — Anonymization strips target values across all four formats: `NumbersLast4` keeps only the last four digits, `DomainZoneOnly` keeps only the eTLD-zone, `DatesDayOnly` rounds timestamps to local date; verified by post-anonymization regex scans per format | `Acceptance16AnonymizationStripsTargetValuesTest` (`:app`) |
+| #20 — `Repositories.wipeAll(...)` clears `export_profile` rows | `Acceptance20ExportProfileWipedTest` (`:core:database`) |
+| §2.1 — No production manifest declares `WRITE_EXTERNAL_STORAGE` or `MANAGE_EXTERNAL_STORAGE`; `:feature:export` is the only `openOutputStream` consumer | `Acceptance2NoExternalStorageTest` (`:app`, source-tree + merged-manifest scan; extended in Stage 8 to also cover `:feature:settings`'s permission-less manifest) |
+| §17.5 — `ExportSheet` gates the "Save…" button until the user has scrolled the preview pane; the SAF write is not invokable before the user has acknowledged the preview | `ExportSheetGatingTest` (`:feature:export`) |
+| §16.10 — `export_profile` Room table persists last category + format + anonymization options; survives across launches; cleared on wipe | `ExportProfileRepositoryTest` (`:core:database`) |
+
+### Stage 8 — UX & acceptance (T01–T60)
+
+Tests landed in `:feature:settings/src/test/...` (pure logic), `:app/src/test/.../acceptance/` (acceptance), and `:app/src/test/.../ui/` (Compose-tree shape). Twelve new acceptance tests aggregate into `Stage8AcceptanceSuite`.
+
+| Criterion (spec §23) | Test |
+|---|---|
+| #2 — No registration on first launch: the OnboardingRoute → HomeRoute path carries no account prompt; no Activity in the merged manifest declares an account-related intent-filter; no Compose node carries *"Sign in"* / *"Log in"* / *"Register"* / *"Account"* | `Acceptance2NoRegistrationOnFirstLaunchTest` (`:app`) |
+| #14 — Disabling a system pattern from the Patterns screen prevents it from contributing to scoring (revalidates Stage 2 via the production UI path) | `Acceptance14DisablePatternUiTest` (`:app`) |
+| #17 — Every warning shows ≥ 3 specific reasons; fires the §13.1 fast-attack scenario through `runDemo()` and asserts ≥3 `Text` nodes tagged `Reason` on Campaign detail | `Acceptance17ExplainabilityRendersAtLeastThreeReasonsTest` (`:app`) |
+| #18 — Post-call / post-SMS / post-site question prompts, no duplicate per campaign | `Acceptance18PostCallSmsSiteQuestionsTest` (`:app`) |
+| #20 — Privacy screen's *Delete all data* action drives `Repositories.wipeAll(bundleStore = …)` end-to-end via the production UI path | `Acceptance20DeleteAllViaPrivacyTest` (`:app`) |
+| #42 — No question below high: feeds a synthetic campaign at `RiskBand.MEDIUM` and asserts `QuestionFatigueGate.nextPrompt(...) == null` | `Acceptance42NoQuestionBelowHighTest` (`:app`) |
+| #43 — At most three questions per campaign in 24 h: fires four prompt-eligible events and asserts `UserAnswerRepository` records ≤ 3 | `Acceptance43AtMostThreeQuestionsPerCampaignTest` (`:app`) |
+| #44 — Wizard gating with `advancedRulesEnabled = false` (default): Home has no *Create pattern* entry and Campaign detail has no *Create pattern from this campaign* action; toggling on surfaces them | `Acceptance44WizardGatingTest` (`:app`) |
+| #45 — Manual entry reachable in one tap from any main tab even with auto-capture permissions denied (extends Stage 5's `Acceptance45ManualSiteOneTapTest` to all three Home quick-action buttons) | `Acceptance45ManualEntryReachableHomeTest` (`:app`) |
+| §22 Stage 8 — Onboarding order is the literal §22 sequence with SDK-inapplicable steps skipped (`OnboardingSequencer.steps()` returns 7 items on SDK 34, 6 on SDK 33, 5 on SDK 28) | `OnboardingSdkAwareSequenceTest` (`:app`) |
+| §11.5 — Pause-before-action modal at critical: non-cancelable `AlertDialog` with `dismissOnClickOutside = false`, `dismissOnBackPress = false`, two buttons (*I'll pause* / *Show details*) | `PauseBeforeActionAtCriticalTest` (`:app`) |
+| §19A — Educational cards once per 24 h and gated by `UserSettings.educationalCardsEnabled` | `EducationalCardOncePer24hTest` (`:app`) |
+| §2.1 — `:feature:settings` declares zero permissions; no inline English literals in production UI sources | `Acceptance2NoExternalStorageTest` extended in Stage 8's T55 + `Stage8NoInlineEnglishLiteralsTest` (`:app`) |
+| §7 (no legal verdict) — UI strings carry *"possible fraud"* / *"may be a scam"* phrasing, never *"is fraud"* / *"confirmed"* / *"scammer"* / *"criminal"* | `Stage8NoLegalVerdictTest` (`:app`) |
+
+### Stage 9 — real-time alert surface (T01–T57)
+
+Tests landed in `:feature:alerts/src/test/...` (channels, content, builders, activities, gates, cooldowns, dispatcher, pipeline, permission gates, onboarding helpers) and `:app/src/test/.../acceptance/` (wiring, latency, §23 #35–#41). Stage 9 also ships `scripts/verify-alert-latency.ps1` for on-device measurement.
+
+| Criterion (spec §23) | Test |
+|---|---|
+| #35 — Critical-risk decision during a call → full-screen alert within 2 s | `AlertLatencyTest` (`:feature:alerts`, JVM budget for `AlertPipeline.onCallCaptured` → `AlertDispatcher.route`) + `Acceptance35CriticalDuringCallTest` (`:app`, full pipeline) |
+| #36 — Critical-risk decision on SMS arrival → full-screen alert within 3 s | `AlertLatencySmsTest` (`:feature:alerts`) + `Acceptance36CriticalOnSmsTest` (`:app`) |
+| #37 — High-risk decision → full-screen-intent notification within 5 s | `Acceptance37HighRiskTest` (`:app`) |
+| #38 — Low / medium → no notification with sound or vibration; only the §17.0.3 ongoing notification visible | `AlertBandTest` (band routing) + `Acceptance38NoAlertBelowHighTest` (`:app`) |
+| #39 — Overlay banner fires only when permission granted ∧ band == critical ∧ relevant foreground app detected; permission denied → full-screen alert still fires, app does not crash | `OverlayGateTest` (eight-row truth table) + `OverlayDeniedFullScreenStillFiresTest` + `Acceptance39OverlayGatingTest` (`:app`) |
+| #40 — Loud failure: `POST_NOTIFICATIONS` denied → permanent in-app red banner + active monitoring disabled | `NotificationPermissionGateTest` + `Stage9LoudFailureBannerTest` + `Acceptance40LoudFailureTest` (`:app`) |
+| #41 — Passive monitoring is transparent: foreground-service ongoing notification stays visible with live event / alert counts; firing three critical alerts within 24 h yields *"Last 24 h: N events, 3 alerts."* | `Acceptance41PassiveTransparencyTest` (`:app`) |
+| §4.4.4 — Cooldown: same campaign warned at most twice in 24 h | `CampaignCooldownTest` (`:feature:alerts`) |
+| §17.0.1 — Privacy redaction: no raw phone / domain / OTP / SMS body fragment in the notification or activity content | `AlertContentTest` (`init`-time rejection) + `CriticalAlertActivityPrivacyTest` (Compose-tree assertion) |
+| §2.1 — `:feature:alerts` manifest declares exactly `USE_FULL_SCREEN_INTENT` + `SYSTEM_ALERT_WINDOW`; no analytics SDK literals; no network-call literals | `AlertsManifestBoundaryTest` + `Stage9PrivacyBoundarySourceScanTest` + `Stage9MergedManifestTest` (`:app`) |
+| §22 Stage 8 — `:feature:alerts` ships `OnboardingPermissionSteps.nextRequiredStep(...)`, `AlertPermissionRequester.justifications`, `AlertPermissionResultLogger.log(...)` for Stage 8's onboarding flow | `OnboardingPermissionStepsTest` + `AlertPermissionRequesterTest` + `AlertPermissionResultLoggerTest` |
+| §4.4 — Capture-hook wiring: `:app.AntiFraudApplication.onCreate` installs `AlertPipeline.installInto(this)` which chains the `captureHookFactory` companions on `:feature:calls.CallObserverService` and `:feature:sms.SmsBroadcastReceiver`; each hook produces a new pipeline instance per call so `CorrelationOrchestrator` state is not shared | `Stage9CaptureHookWiringTest` (`:app`) |
 
 ## What's still open
 
