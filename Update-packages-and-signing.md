@@ -88,10 +88,11 @@ Sync action-log entries carry **only** step labels (`sync_completed`, `sync_fail
 
 ### `:app` integration
 
-- Sync toggle row on the existing status screen (default off).
-- Last-synced timestamp.
+- Sync toggle row on the §17.1 Home screen (default off, Stage 8 surfaces this in the permission/battery/sync status row).
+- Last-synced timestamp + manifest `createdAt` / `source` rendered on the §17.4 References screen (Stage 8).
 - "Sync now" button — enabled only when the toggle is on.
 - "Import local bundle…" button driven by `ActivityResultContracts.OpenDocument`.
+- §17.3 Patterns screen tags each pattern with a `SEED` (in-APK) or `BUNDLE` (from the activated `filesDir/sync/current/patterns/` overlay) badge — Stage 8 lands the coarse origin indicator while finer-grained per-pattern signature status stays deferred (see *Deferred* below).
 
 The merged manifest contains exactly one `INTERNET` declaration (sourced from `:core:sync`).
 
@@ -121,7 +122,7 @@ The merged manifest contains exactly one `INTERNET` declaration (sourced from `:
 - **Differential / incremental updates.** Each bundle is a full snapshot. Patch / delta bundles are not in scope.
 - **Scheduled / background sync.** A `WorkManager` periodic job, network-conditioned triggers, exponential backoff on failure. Stage 6 wires user-triggered actions only.
 - **Restart-on-boot.** Not relevant while sync is user-triggered.
-- **`signatureStatus` field on `ScenarioPattern`.** §6.2 reserves the field; the matcher will surface a "signed pattern" indicator in Settings UI (Stage 8).
+- **`signatureStatus` field on `ScenarioPattern`.** §6.2 reserves the field. Stage 8 ships a coarse `SEED` / `BUNDLE` source badge on the §17.3 Patterns screen (detected via the `filesDir/sync/current/patterns/*.json` overlay), which gives the user the *origin* signal in the UI. A finer-grained per-pattern `signatureStatus` (signed / unsigned / failed-verification) waits on a future bundle revision since Stage 6's `BundleVerifier` is already all-or-nothing — a bundle that doesn't verify is rejected entirely, so every pattern reaching the matcher is implicitly signed.
 - **Update categories beyond patterns.** `data/` is reserved for future asset categories (e.g., domain reference data, SMS template catalog); Stage 6 ships only pattern overlays.
 
 ## Out of scope for this page

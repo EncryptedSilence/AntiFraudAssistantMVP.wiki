@@ -6,7 +6,7 @@
 
 §23 спецификации перечисляет 47 проверяемых приёмочных критериев. Эта страница — карта для контрибьюторов: какой критерий покрыт сегодня, где живёт тест и какой этап добавляет остальные.
 
-> Статус на закрытие этапа 5. Обновляется при закрытии каждого последующего этапа.
+> Статус на закрытие этапов 1–9 (объём MVP). Каждый MVP-критерий §23 закреплён автоматизированным тестом в таблицах ниже; оставшиеся открытые строки — пост-MVP по §24 или верификации только на устройстве, которые JVM-харнесс не может заменить.
 
 ## Покрытие сегодня
 
@@ -103,47 +103,92 @@
 - **#5** — захват подозрительных событий. Этап 5 добавляет путь ручного веба; `WebEvent` идёт через тот же путь пересчёта `CorrelationOrchestrator`, что и автозахваченные звонки и SMS.
 - **#10** — пересчёт риска по новому событию. Захваченный вручную `WebEvent` запускает тот же путь пересчёта, что Этап 1 проложил.
 
+### Этап 6 — синхронизация + подпись (T01–T57)
+
+Тесты лежат в `:core:crypto/src/test/...` (Ed25519 + канонический JSON + читатель архива + верификатор), `:core:sync/src/test/...` (загрузчик, store, settings, оркестратор, локальный импортёр, граница) и `:app/src/test/.../acceptance/`.
+
+| Критерий (§23 спецификации) | Тест |
+|---|---|
+| #1 — Приложение запускается и работает в авиарежиме; состояние синхронизации запечатано (`enabled=false / lastSyncAt=null / lastSyncResult=null` на свежем установке; переключение само по себе не запускает сетевой звонок) | `Acceptance1AirplaneModeUnchangedTest` (`:app`) |
+| #4 — Нулевой исходящий трафик на дефолтной установке: `SyncOrchestrator.runOnce` возвращает `SyncOutcome.Disabled` *до* конструирования загрузчика, когда `SyncSettings.enabled = false` | `Acceptance4ZeroEgressDefaultTest` (`:app`, Robolectric — реальный `SyncOrchestrator` + throwing-downloader stub; настройки по умолчанию делают stub недосягаемым) |
+| #20 — `Repositories.wipeAll(bundleStore = …)` очищает синхронизированный bundle store через `BundleStoreLike` shim в дополнение к storage-поверхностям Этапа 1 | `RepositoriesWipeAllBundleStoreTest` (`:core:database`) |
+| §2.1 — `INTERNET` объявлен исключительно в манифесте `:core:sync`; ни одного литерала телеметрического SDK в production-исходниках | `Acceptance2NoTelemetrySdkTest` (`:app`, JVM scan + merged-manifest scan) |
+| §7.4 — `BundleVerifier` прогоняет четыре проверки по порядку (подпись → SHA-256 каждого файла → поддерживаемая `schemaVersion` → `minAppVersion`) all-or-nothing | `BundleVerifierTest` (`:core:crypto`) — каждый режим сбоя даёт свой sealed-class вариант |
+| §7.4 — Семантика N=1 rollback: активация нового пакета ротирует `current` → `previous`; staging-and-rename атомарна | `BundleStoreTest` (`:core:sync`) |
+| §7.5 — `local` канал помечает импорты `channel=local` независимо от поля `source` манифеста; та же конвейер верификации для обоих каналов | `LocalBundleImporterTest` (`:core:sync`) |
+| §20.1 — Sync action log несёт только step labels (`sync_completed`, `sync_failed`, `local_bundle_imported`) и allowlisted key/value пары; пин forbidden-key set (`url`, `domain`, `host`, `ip`, `exception`, `message`, `cause`, `stacktrace`, `code`, `body`) и rejects URL / host / port substrings | `SyncActionLogBoundaryTest` (`:core:sync`) |
+| §7.5 — `SeedPatternLoader` оверлеит `filesDir/sync/current/patterns/*.json` поверх in-APK seed-каталога | `SeedPatternLoaderTest` (`:core:sync`) |
+
+### Этап 7 — экспорт (T01–T40)
+
+Тесты лежат в `:feature:export/src/test/...` и `:app/src/test/.../acceptance/`. Три §8.2 категории × четыре §8.5 формата × три §8.4 опции анонимизации.
+
+| Критерий (§23 спецификации) | Тест |
+|---|---|
+| #1 — Экспорт работает в авиарежиме; путь предпросмотр→запись не требует сети | `Acceptance1ExportOfflineTest` (`:app`) |
+| #15 — Байты, эмитированные writer'ом в SAF-документ, равны байтам, отрендеренным `ExportOrchestrator.preview(...)` — побайтовое SHA-256 равенство на каждой §8.2 категории × §8.5 формате × §8.4 анонимизации | `Acceptance15PreviewBytesEqualWrittenBytesTest` (`:app` — исчерпывающий 3 × 4 × 3 sweep) |
+| #16 — Анонимизация удаляет целевые значения во всех четырёх форматах: `NumbersLast4` оставляет только последние четыре цифры, `DomainZoneOnly` — только eTLD-зону, `DatesDayOnly` округляет временные метки до локальной даты | `Acceptance16AnonymizationStripsTargetValuesTest` (`:app`) |
+| #20 — `Repositories.wipeAll(...)` очищает строки `export_profile` | `Acceptance20ExportProfileWipedTest` (`:core:database`) |
+| §2.1 — Ни один продакшен-манифест не объявляет `WRITE_EXTERNAL_STORAGE` или `MANAGE_EXTERNAL_STORAGE`; `:feature:export` — единственный потребитель `openOutputStream` | `Acceptance2NoExternalStorageTest` (`:app`, scan дерева исходников + мерженого манифеста; расширено в T55 Этапа 8) |
+| §17.5 — `ExportSheet` блокирует кнопку «Save…», пока пользователь не прокрутил предпросмотр; SAF-запись не invokable до подтверждения предпросмотра | `ExportSheetGatingTest` (`:feature:export`) |
+| §16.10 — Room-таблица `export_profile` сохраняет последние категорию + формат + опции анонимизации; переживает запуски; очищается на wipe | `ExportProfileRepositoryTest` (`:core:database`) |
+
+### Этап 8 — UX и приёмка (T01–T60)
+
+Тесты лежат в `:feature:settings/src/test/...` (чистая логика), `:app/src/test/.../acceptance/` (приёмка) и `:app/src/test/.../ui/` (форма Compose-tree). Двенадцать новых приёмочных тестов агрегируются в `Stage8AcceptanceSuite`.
+
+| Критерий (§23 спецификации) | Тест |
+|---|---|
+| #2 — Нет регистрации на первом запуске: путь OnboardingRoute → HomeRoute не несёт account-промпта | `Acceptance2NoRegistrationOnFirstLaunchTest` (`:app`) |
+| #14 — Отключение системного паттерна через экран Паттерны предотвращает его вклад в скоринг (повторно валидирует Этап 2 через production UI) | `Acceptance14DisablePatternUiTest` (`:app`) |
+| #17 — Каждое предупреждение показывает ≥ 3 конкретных причины через UI-путь | `Acceptance17ExplainabilityRendersAtLeastThreeReasonsTest` (`:app`) |
+| #18 — Post-call / post-SMS / post-site вопросы, без дубликата на кампанию | `Acceptance18PostCallSmsSiteQuestionsTest` (`:app`) |
+| #20 — Действие «Удалить все данные» Privacy-экрана запускает `Repositories.wipeAll(bundleStore = …)` end-to-end через production UI | `Acceptance20DeleteAllViaPrivacyTest` (`:app`) |
+| #42 — Нет вопроса ниже high: подаёт синтетическую кампанию на `RiskBand.MEDIUM` и утверждает `QuestionFatigueGate.nextPrompt(...) == null` | `Acceptance42NoQuestionBelowHighTest` (`:app`) |
+| #43 — Не более трёх вопросов на кампанию за 24 ч | `Acceptance43AtMostThreeQuestionsPerCampaignTest` (`:app`) |
+| #44 — Wizard gating при `advancedRulesEnabled = false` (default) | `Acceptance44WizardGatingTest` (`:app`) |
+| #45 — Ручной ввод доступен в один тап из любой главной вкладки даже с отказанными разрешениями автозахвата | `Acceptance45ManualEntryReachableHomeTest` (`:app`) |
+| §22 Stage 8 — Порядок онбординга — литеральная §22 последовательность с пропуском SDK-неприменимых шагов | `OnboardingSdkAwareSequenceTest` (`:app`) |
+| §11.5 — Pause-before-action modal на critical: non-cancelable `AlertDialog` с двумя кнопками | `PauseBeforeActionAtCriticalTest` (`:app`) |
+| §19A — Educational cards раз в 24 ч и шарттаулы по `UserSettings.educationalCardsEnabled` | `EducationalCardOncePer24hTest` (`:app`) |
+| §2.1 — `:feature:settings` объявляет нулевые разрешения; нет inline английских литералов в продакшен-UI-исходниках | `Acceptance2NoExternalStorageTest` расширено в T55 Stage 8 + `Stage8NoInlineEnglishLiteralsTest` (`:app`) |
+| §7 (Нет юридического вердикта) — UI-строки используют *«возможное мошенничество»* / *«может быть мошенничеством»*, никогда *«является мошенничеством»* / *«подтверждено»* / *«мошенник»* / *«преступник»* | `Stage8NoLegalVerdictTest` (`:app`) |
+
+### Этап 9 — поверхность оповещений в реальном времени (T01–T57)
+
+Тесты лежат в `:feature:alerts/src/test/...` (каналы, контент, builder'ы, activity, gates, cooldown'ы, dispatcher, pipeline, permission gates, onboarding helpers) и `:app/src/test/.../acceptance/` (проводка, латентность, §23 #35–#41). Этап 9 также поставляет `scripts/verify-alert-latency.ps1` для замера на устройстве.
+
+| Критерий (§23 спецификации) | Тест |
+|---|---|
+| #35 — Critical-risk во время звонка → full-screen alert за 2 с | `AlertLatencyTest` (`:feature:alerts`, JVM-бюджет) + `Acceptance35CriticalDuringCallTest` (`:app`, полный конвейер) |
+| #36 — Critical-risk на SMS arrival → full-screen alert за 3 с | `AlertLatencySmsTest` (`:feature:alerts`) + `Acceptance36CriticalOnSmsTest` (`:app`) |
+| #37 — High-risk → full-screen-intent notification за 5 с | `Acceptance37HighRiskTest` (`:app`) |
+| #38 — Low / medium → нет уведомления со звуком или вибрацией; только §17.0.3 ongoing-notification видимо | `AlertBandTest` (band routing) + `Acceptance38NoAlertBelowHighTest` (`:app`) |
+| #39 — Overlay banner срабатывает только при permission granted ∧ band == critical ∧ relevant foreground app; permission denied → full-screen всё равно срабатывает, app не падает | `OverlayGateTest` (eight-row truth table) + `OverlayDeniedFullScreenStillFiresTest` + `Acceptance39OverlayGatingTest` (`:app`) |
+| #40 — Громкий отказ: `POST_NOTIFICATIONS` denied → постоянный in-app красный banner + active monitoring disabled | `NotificationPermissionGateTest` + `Stage9LoudFailureBannerTest` + `Acceptance40LoudFailureTest` (`:app`) |
+| #41 — Passive monitoring прозрачно: foreground-service ongoing-notification остаётся видимым с live event / alert counts | `Acceptance41PassiveTransparencyTest` (`:app`) |
+| §4.4.4 — Cooldown: same campaign warned at most twice in 24 h | `CampaignCooldownTest` (`:feature:alerts`) |
+| §17.0.1 — Privacy redaction: нет raw phone / domain / OTP / SMS body fragment в notification или activity content | `AlertContentTest` (`init`-time rejection) + `CriticalAlertActivityPrivacyTest` (Compose-tree assertion) |
+| §2.1 — Манифест `:feature:alerts` объявляет ровно `USE_FULL_SCREEN_INTENT` + `SYSTEM_ALERT_WINDOW`; нет analytics SDK литералов; нет network-call литералов | `AlertsManifestBoundaryTest` + `Stage9PrivacyBoundarySourceScanTest` + `Stage9MergedManifestTest` (`:app`) |
+| §22 Stage 8 — `:feature:alerts` поставляет `OnboardingPermissionSteps.nextRequiredStep(...)`, `AlertPermissionRequester.justifications`, `AlertPermissionResultLogger.log(...)` для онбординга Этапа 8 | `OnboardingPermissionStepsTest` + `AlertPermissionRequesterTest` + `AlertPermissionResultLoggerTest` |
+| §4.4 — Capture-hook wiring: `AntiFraudApplication.onCreate` устанавливает `AlertPipeline.installInto(this)`, который зацепляет `captureHookFactory` companion'ы на `CallObserverService` и `SmsBroadcastReceiver` | `Stage9CaptureHookWiringTest` (`:app`) |
+
 ## Что ещё открыто
 
-Оставшиеся 39 критериев §23 попадают в один из запланированных этапов. Каждый появится с соответствующим тестом в `:app/src/test/.../acceptance/` (Robolectric + JUnit 4, установленная конвенция).
+С закрытием этапов 1–9 MVP-сценарий §23 полностью закреплён автоматизированными тестами (см. таблицы по этапам выше). Оставшиеся открытые работы распадаются на три категории: **пост-MVP функции**, **проверки на устройстве**, которые JVM-харнесс не может заменить, и **непрерывные границы**, которые каждый будущий PR должен сохранять зелёными.
 
-| §23 # | Критерий | Появится с |
-|---:|---|---|
-| ~~#2~~ | ~~Звонки наблюдаются без роли default-Phone~~ | **поставлено в Этапе 3** — см. таблицу Этапа 3 выше |
-| ~~#3~~ | ~~SMS наблюдаются без роли default-SMS~~ | **поставлено в Этапе 4** — см. таблицу Этапа 4 выше |
-| ~~#5~~ | ~~Обнаружение нового домена (какой бы выбор канала ни поставился)~~ | **поставлен в Этапе 5** — путь ручного захвата; автоматический захват (VPN / a11y / DNS) остаётся в пост-MVP по §4.3. См. таблицу Этапа 5 выше. |
-| #7–#9 | Корреляция RiskCampaign по многодневным событиям, сила связи, временное затухание | частично Этап 1 (корреляция), частично Этап 9 (тайминг на реальном устройстве) |
-| #10 | Бюджет латентности пересчёта на реальном устройстве | Этап 9 |
-| #11 | Цели латентности «критический риск» → полноэкранное оповещение | Этап 9 |
-| #13 | Пользовательский паттерн совпадает с примером последовательности | пост-MVP (мастер пользовательских паттернов отложен по §24) |
-| #15 | Проверка подписи паттерна отвергает поддельные пакеты | Этап 6 |
-| #16 | Синхронизация отвергает несоответствие версии схемы | Этап 6 |
-| #18 | Модальное окно «пауза перед действием» на критическом уровне | Этап 9 |
-| #22 | Доверенные / подозрительные локальные списки работают без сети | Этап 8 |
-| #23 | UX вопросов (3 yes/no, только на high+) подключён к конвейеру | Этап 9 |
-| #24 | Обучающие карточки (5) доступны с домашнего экрана | Этап 8 |
-| ~~#25~~ | ~~Детектор доменов-двойников по ~20 казахстанским банкам~~ | **поставлен в Этапе 5** — `LookalikeDetector` + `LookalikeSeedCatalog` из 18 казахстанских банков / госорганов / телекомов. См. таблицу Этапа 5 выше. |
-| ~~#26~~ | ~~Реальное наблюдение звонков / SMS на реальном устройстве~~ | **поставлено в Этапах 3 + 4** (Robolectric); измерение на реальном устройстве — часть Этапа 9 |
-| #27 | Постоянное уведомление foreground-сервиса честно сообщает о том, что выполняется | Этап 3, Этап 9 |
-| #28 | Путь отказа в разрешении: приложение всё ещё работает в деградированном режиме | Этап 3, Этап 4, Этап 9 |
-| #29 | Матрица OEM: поверхность оповещений срабатывает на Samsung / Xiaomi / stock Pixel | Этап 9 |
-| #30 | Battery-saver / Doze не отключают молча сервис наблюдателя | Этап 9 |
-| #31–#34 | Конвейер экспорта: равенство «предпросмотр редактирования ↔ байты экспорта» на TXT / Markdown / JSON / CSV | Этап 7 |
-| #35 | Экспорт использует `ACTION_CREATE_DOCUMENT`, никогда `WRITE_EXTERNAL_STORAGE` | Этап 7 |
-| #36 | Чистка по сроку хранения 30 дней работает и обратима только через `wipeAll` | Этап 1 (очиститель поставлен); тест границы появится с настройками этапа 8 |
-| #37 | Слайдер чувствительности меняет, какой уровень триггерит оповещение | Этап 8 |
-| #38 | Настройки → состояние разрешений отражает фактически выданное состояние | Этап 8 |
-| #39 | Онбординг первого запуска работает без выдачи каких-либо runtime-разрешений | Этап 8 / Этап 9 |
-| #40 | Формат пакета обновления отвергает пакеты без manifest | Этап 6 |
-| #41 | Проверка пакета обновления происходит только при включении пользователем | Этап 6 |
-| #42 | Установка пакета обновления атомарна (никакого частичного состояния каталога) | Этап 6 |
-| #43 | Импорт через локальный канал использует тот же валидатор, что и stable-канал | Этап 6 |
-| #44 | Хранилище остаётся на устройстве; путь экспорта — единственный выход | Этап 7 |
-| #45 | Приложение отвергает запросы разрешений вне Приложения C | непрерывно — сканирование манифеста |
-| #46 | Сборка воспроизводима из исходников | Этап 9 / релиз |
-| #47 | Все правила §2.1 покрыты автоматизированными тестами | непрерывно — см. [Границы приватности](Privacy-boundaries-RU) |
+| Категория | Критерий (§23 спецификации) | Статус / появится с |
+|---|---|---|
+| **Пост-MVP функция** | #13 — пользовательский паттерн совпадает с примером | Отложено по §24 (мастер пользовательских паттернов); §23 #44 закрепляет gating мастера за `advancedRulesEnabled = false` (Этап 8 `Acceptance44WizardGatingTest`) |
+| **Проверка на устройстве** | #10 — бюджет латентности пересчёта кампании на реальном устройстве | JVM-эквивалентные тайминги держатся через `AlertLatencyTest` / `AlertLatencySmsTest` + §11.4 scoring-слой; измерение на устройстве — `scripts/verify-alert-latency.ps1` (Этап 9) |
+| **Проверка на устройстве** | Матрица OEM — поверхность оповещений срабатывает на Samsung / Xiaomi / stock Pixel | Этап 9 поставляет харнесс + минимальные строки Pixel / One UI / MIUI; расширение матрицы (Huawei без GMS, дополнительные OEM) — пост-MVP. См. [Поверхность оповещений в реальном времени](Real-time-alert-surface-RU) |
+| **Проверка на устройстве** | Battery-saver / Doze не отключают молча сервис наблюдателя | Этап 3 объявляет `phoneCall` foreground-service type; онбординг Этапа 3 включает `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Реально-устройственное покрытие OEM kill behavior — ручная проверка через скрипт |
+| **Непрерывная граница** | §2.1 — нет аналитических SDK литералов, нет запрещённых разрешений, нет полных URL, нет external storage, нет аудио, нет a11y, manifest scope на каждом модуле | Закреплено каждым коммитом `Acceptance2NoTelemetrySdkTest`, `Acceptance2NoExternalStorageTest`, `AlertsManifestBoundaryTest`, `Stage9MergedManifestTest` и manifest-boundary тестами в `:feature:calls` / `:feature:sms` / `:feature:web` / `:feature:alerts` / `:feature:settings`. См. [Границы приватности](Privacy-boundaries-RU) |
+| **Непрерывная граница** | Приложение отвергает запросы разрешений вне Приложения C | Сканирование мерженого манифеста `:app` + per-module манифестов; новые разрешения требуют явного обновления Приложения C до попадания в `main` |
+| **Непрерывная граница** | Все правила §2.1 покрыты автоматизированными тестами | У каждого правила приватности есть как минимум один pinning-тест (см. [Границы приватности](Privacy-boundaries-RU)). Новые правила должны появиться с соответствующим тестом в том же PR |
+| **Только релиз** | Сборка воспроизводима из исходников | Release-gate проверка; не часть CI сегодня |
 
-> Нумерация выше приближённая — упорядочивание спецификации авторитетно. Когда этап поставит тест, замените «Этап N» в строке на путь к файлу и SHA.
+> Нумерация §23 во всей странице следует авторитетному упорядочиванию спецификации. Где более ранний черновик использовал приближённую нумерацию, таблицы по этапам выше теперь указывают на фактические имена классов тестов и пути модулей.
 
 ## Конвенции тестов
 
@@ -156,4 +201,4 @@
 
 ## Когда меняется эта страница
 
-Обновляйте при закрытии каждого этапа: заменяйте плейсхолдер «Этап N» для любых критериев, которые этап только что покрыл, на фактический путь к файлу теста. Отмечайте любые критерии, которые этап обнаружил невозможными к тестированию как написано (редко; документируйте отклонение здесь, не в спецификации).
+Обновляйте при закрытии каждого этапа: расширяйте соответствующую таблицу этапа новым именем класса теста + путём модуля. Отмечайте любые критерии, которые этап обнаружил невозможными к тестированию как написано (редко; документируйте отклонение здесь, не в спецификации). Этапы 1–9 теперь закрыты; новая приёмочная работа появляется как пост-MVP follow-up по корзинам выше.

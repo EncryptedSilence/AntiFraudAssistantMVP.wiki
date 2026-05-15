@@ -6,7 +6,7 @@
 
 Спецификацияның §23-і 47 тексерілетін қабылдау критерийін тізімдейді. Бұл бет — контрибьюторларға арналған карта: бүгін қай критерий қамтылған, тест қайда тұрады және қай кезең қалғанын қосады.
 
-> 5-кезең жабылуы бойынша статус. Әрбір келесі кезең жабылғанда жаңартылады.
+> 1–9 кезеңдер жабылуы бойынша статус (MVP көлемі). §23-тің әр MVP-критерийі төмендегі кестелерде автоматтандырылған тестпен бекітілген; қалған ашық жолдар — §24 бойынша пост-MVP немесе JVM-харнесс алмастыра алмайтын тек құрылғыда тексерулер.
 
 ## Бүгінгі қамту
 
@@ -103,47 +103,92 @@
 - **#5** — күмәнді оқиғаларды тіркеу. 5-кезең қолмен веб-жолын қосады; `WebEvent` авто-тіркелген қоңыраулар мен SMS-пен бірдей `CorrelationOrchestrator` қайта есептеу жолы арқылы өтеді.
 - **#10** — жаңа оқиға бойынша тәуекелді қайта есептеу. Қолмен тіркелген `WebEvent` 1-кезеңде жасалған сол қайта есептеу жолын іске қосады.
 
+### 6-кезең — синхрондау + қолтаңба (T01–T57)
+
+Тестілер `:core:crypto/src/test/...` (Ed25519 + канондық JSON + архив оқушы + верификатор), `:core:sync/src/test/...` (downloader, store, settings, оркестратор, жергілікті импорттаушы, шекара) және `:app/src/test/.../acceptance/`-те жатыр.
+
+| Критерий (§23 спецификациясы) | Тест |
+|---|---|
+| #1 — Қосымша авиарежимде іске қосылады және жұмыс істейді; синхрондау күйі мөрленген (жаңа орнатуда `enabled=false / lastSyncAt=null / lastSyncResult=null`; қосудың өзі желілік шақыруды бастамайды) | `Acceptance1AirplaneModeUnchangedTest` (`:app`) |
+| #4 — Әдепкі орнатуда нөл сыртқы желілік трафик: `SyncOrchestrator.runOnce` `SyncSettings.enabled = false` болғанда downloader құрастырылғанға *дейін* `SyncOutcome.Disabled` қайтарады | `Acceptance4ZeroEgressDefaultTest` (`:app`, Robolectric — нақты `SyncOrchestrator` + throwing-downloader stub; әдепкі баптаулар stub-ты қол жетпейтін етеді) |
+| #20 — `Repositories.wipeAll(bundleStore = …)` `BundleStoreLike` shim арқылы синхрондалған bundle store-ды тазалайды | `RepositoriesWipeAllBundleStoreTest` (`:core:database`) |
+| §2.1 — `INTERNET` тек `:core:sync` манифесінде жарияланған | `Acceptance2NoTelemetrySdkTest` (`:app`, JVM scan + merged-manifest scan) |
+| §7.4 — `BundleVerifier` төрт тексеруді ретімен жүргізеді (қолтаңба → SHA-256 → `schemaVersion` → `minAppVersion`) all-or-nothing | `BundleVerifierTest` (`:core:crypto`) |
+| §7.4 — N=1 rollback семантикасы: жаңа пакет активациясы `current` → `previous`-ке айналады; staging-and-rename атомды | `BundleStoreTest` (`:core:sync`) |
+| §7.5 — `local` арнасы манифесттің `source` өрісіне қарамастан `channel=local` тегін қояды | `LocalBundleImporterTest` (`:core:sync`) |
+| §20.1 — Sync action log тек step labels және allowlisted key/value жұптарын тасиды | `SyncActionLogBoundaryTest` (`:core:sync`) |
+| §7.5 — `SeedPatternLoader` `filesDir/sync/current/patterns/*.json`-ды APK ішіндегі seed-каталог үстіне қояды | `SeedPatternLoaderTest` (`:core:sync`) |
+
+### 7-кезең — экспорт (T01–T40)
+
+Тестілер `:feature:export/src/test/...` мен `:app/src/test/.../acceptance/`-те жатыр. Үш §8.2 категория × төрт §8.5 формат × үш §8.4 анонимизация опциясы.
+
+| Критерий (§23 спецификациясы) | Тест |
+|---|---|
+| #1 — Экспорт авиарежимде жұмыс істейді; алдын ала көрсетілім→жазу жолы желіні талап етпейді | `Acceptance1ExportOfflineTest` (`:app`) |
+| #15 — SAF-құжатқа writer эмиттейтін байттар `ExportOrchestrator.preview(...)` рендерлеген байттарға тең — әр §8.2 категория × §8.5 формат × §8.4 анонимизация бойынша SHA-256 байт-теңдігі | `Acceptance15PreviewBytesEqualWrittenBytesTest` (`:app` — толық 3 × 4 × 3 sweep) |
+| #16 — Анонимизация мақсатты мәндерді барлық төрт форматта жояды: `NumbersLast4`, `DomainZoneOnly`, `DatesDayOnly` | `Acceptance16AnonymizationStripsTargetValuesTest` (`:app`) |
+| #20 — `Repositories.wipeAll(...)` `export_profile` жолдарын тазалайды | `Acceptance20ExportProfileWipedTest` (`:core:database`) |
+| §2.1 — Ешбір өндірістік манифест `WRITE_EXTERNAL_STORAGE` немесе `MANAGE_EXTERNAL_STORAGE` жарияламайды; `:feature:export` — жалғыз `openOutputStream` тұтынушысы | `Acceptance2NoExternalStorageTest` (`:app`, дереккөздер ағашын + мерженген манифестті сканерлеу) |
+| §17.5 — `ExportSheet` пайдаланушы алдын ала көрсетілімді айналдырғанша «Save…» түймесін бұғаттайды | `ExportSheetGatingTest` (`:feature:export`) |
+| §16.10 — Room `export_profile` кестесі соңғы категория + формат + анонимизация опцияларын сақтайды | `ExportProfileRepositoryTest` (`:core:database`) |
+
+### 8-кезең — UX және қабылдау (T01–T60)
+
+Тестілер `:feature:settings/src/test/...` (таза логика), `:app/src/test/.../acceptance/` (қабылдау) және `:app/src/test/.../ui/` (Compose-tree пішіні)-те жатыр. Он екі жаңа қабылдау тесті `Stage8AcceptanceSuite`-те жинақталған.
+
+| Критерий (§23 спецификациясы) | Тест |
+|---|---|
+| #2 — Бірінші іске қосуда тіркеу жоқ | `Acceptance2NoRegistrationOnFirstLaunchTest` (`:app`) |
+| #14 — Жүйелік паттернді Паттерндер экранынан өшіру оның скорингке қосылуын болдырмайды | `Acceptance14DisablePatternUiTest` (`:app`) |
+| #17 — Әр ескерту ≥3 нақты себепті көрсетеді | `Acceptance17ExplainabilityRendersAtLeastThreeReasonsTest` (`:app`) |
+| #18 — Post-call / post-SMS / post-site сұрақтары, бір науқанда дубль жоқ | `Acceptance18PostCallSmsSiteQuestionsTest` (`:app`) |
+| #20 — Privacy экранының «Барлық деректерді жою» әрекеті `Repositories.wipeAll(...)`-ды end-to-end іске қосады | `Acceptance20DeleteAllViaPrivacyTest` (`:app`) |
+| #42 — High-тен төмен сұрақ жоқ | `Acceptance42NoQuestionBelowHighTest` (`:app`) |
+| #43 — 24 сағ ішінде науқанға ең көп үш сұрақ | `Acceptance43AtMostThreeQuestionsPerCampaignTest` (`:app`) |
+| #44 — Wizard gating `advancedRulesEnabled = false`-те (әдепкі) | `Acceptance44WizardGatingTest` (`:app`) |
+| #45 — Қолмен енгізу автотіркеу рұқсаттары бас тартылғанда да кез келген негізгі қойындыдан бір тапта қолжетімді | `Acceptance45ManualEntryReachableHomeTest` (`:app`) |
+| §22 Stage 8 — Онбординг тәртібі — §22 буквальді тізбегі SDK-қолданылмайтын қадамдары өткізілгенімен | `OnboardingSdkAwareSequenceTest` (`:app`) |
+| §11.5 — Critical-те Pause-before-action modal | `PauseBeforeActionAtCriticalTest` (`:app`) |
+| §19A — Educational cards 24 сағ-та бір рет және `UserSettings.educationalCardsEnabled`-пен шарттаулы | `EducationalCardOncePer24hTest` (`:app`) |
+| §2.1 — `:feature:settings` нөл рұқсат жариялайды; өндірістік UI-да inline ағылшын литералдары жоқ | Кеңейтілген `Acceptance2NoExternalStorageTest` + `Stage8NoInlineEnglishLiteralsTest` (`:app`) |
+| §7 (Заңдық үкім жоқ) — UI-жолдар *«мүмкін алаяқтық»* / *«алаяқтық болуы мүмкін»*-ді пайдаланады | `Stage8NoLegalVerdictTest` (`:app`) |
+
+### 9-кезең — нақты уақыттағы ескерту беті (T01–T57)
+
+Тестілер `:feature:alerts/src/test/...` (арналар, мазмұн, builder'лар, activity-лар, gates, cooldown'дар, dispatcher, pipeline, permission gates, onboarding helpers) мен `:app/src/test/.../acceptance/` (сым, кідіріс, §23 #35–#41)-те жатыр. 9-кезең сонымен қатар құрылғыдағы өлшеу үшін `scripts/verify-alert-latency.ps1`-ді жеткізеді.
+
+| Критерий (§23 спецификациясы) | Тест |
+|---|---|
+| #35 — Қоңырау кезіндегі critical-risk → 2 с ішінде full-screen alert | `AlertLatencyTest` (`:feature:alerts`, JVM бюджеті) + `Acceptance35CriticalDuringCallTest` (`:app`, толық құбыр) |
+| #36 — SMS келуіндегі critical-risk → 3 с ішінде full-screen alert | `AlertLatencySmsTest` (`:feature:alerts`) + `Acceptance36CriticalOnSmsTest` (`:app`) |
+| #37 — High-risk → 5 с ішінде full-screen-intent | `Acceptance37HighRiskTest` (`:app`) |
+| #38 — Low / medium → дыбыс пен вибрациясыз; тек §17.0.3 көрінеді | `AlertBandTest` (band routing) + `Acceptance38NoAlertBelowHighTest` (`:app`) |
+| #39 — Overlay banner тек permission granted ∧ band == critical ∧ relevant foreground app кезінде; permission denied → full-screen бәрібір, app құламайды | `OverlayGateTest` + `OverlayDeniedFullScreenStillFiresTest` + `Acceptance39OverlayGatingTest` (`:app`) |
+| #40 — Қатты сәтсіздік: `POST_NOTIFICATIONS` denied → тұрақты қызыл banner + active monitoring disabled | `NotificationPermissionGateTest` + `Stage9LoudFailureBannerTest` + `Acceptance40LoudFailureTest` (`:app`) |
+| #41 — Пассивті мониторинг ашық: foreground-service ongoing-notification санауыштармен бірге көрінеді | `Acceptance41PassiveTransparencyTest` (`:app`) |
+| §4.4.4 — Cooldown: бір науқан 24 сағ-та ең көп екі рет | `CampaignCooldownTest` (`:feature:alerts`) |
+| §17.0.1 — Құпиялылық редакциясы: шикі телефон / домен / OTP / SMS дене фрагменті жоқ | `AlertContentTest` + `CriticalAlertActivityPrivacyTest` |
+| §2.1 — `:feature:alerts` манифесі дәл `USE_FULL_SCREEN_INTENT` + `SYSTEM_ALERT_WINDOW` жариялайды | `AlertsManifestBoundaryTest` + `Stage9PrivacyBoundarySourceScanTest` + `Stage9MergedManifestTest` (`:app`) |
+| §22 Stage 8 — `:feature:alerts` 8-кезеңнің онбордингі үшін `OnboardingPermissionSteps.nextRequiredStep(...)`, `AlertPermissionRequester.justifications`, `AlertPermissionResultLogger.log(...)`-ты жеткізеді | `OnboardingPermissionStepsTest` + `AlertPermissionRequesterTest` + `AlertPermissionResultLoggerTest` |
+| §4.4 — Capture-hook сым: `AntiFraudApplication.onCreate` `AlertPipeline.installInto(this)`-ды орнатады | `Stage9CaptureHookWiringTest` (`:app`) |
+
 ## Әлі ашық қалғаны
 
-§23-тің қалған 39 критерийі жоспарланған кезеңдердің біріне түседі. Әрқайсысы `:app/src/test/.../acceptance/` ішіндегі сәйкес тестпен бірге келеді (Robolectric + JUnit 4, бекітілген конвенция).
+1–9 кезеңдер жабылуымен §23-тің MVP-беті толығымен автоматтандырылған тестілермен бекітілген (жоғарыдағы әр кезең кестесін қараңыз). Қалған ашық жұмыс үш категорияға бөлінеді: **пост-MVP функциялар**, JVM-харнесс алмастыра алмайтын **құрылғыда тексерулер** және әр болашақ PR жасылдай сақтауы тиіс **үздіксіз шекаралар**.
 
-| §23 # | Критерий | Бірге келеді |
-|---:|---|---|
-| ~~#2~~ | ~~Қоңыраулар default-Phone рөлінсіз бақыланады~~ | **3-кезеңде жеткізілді** — жоғарыдағы 3-кезең кестесін қараңыз |
-| ~~#3~~ | ~~SMS default-SMS рөлінсіз бақыланады~~ | **4-кезеңде жеткізілді** — жоғарыдағы 4-кезең кестесін қараңыз |
-| ~~#5~~ | ~~Жаңа доменді анықтау (қандай арна таңдау жеткізілсе де)~~ | **5-кезеңде жеткізілді** — қолмен тіркеу жолы; автоматты тіркеу (VPN / a11y / DNS) §4.3 бойынша пост-MVP-да қалады. Жоғарыдағы 5-кезең кестесін қараңыз. |
-| #7–#9 | Көп күндік оқиғалар бойынша RiskCampaign корреляциясы, байланыс күші, уақыт өшуі | жартылай 1-кезең (корреляция), жартылай 9-кезең (нақты құрылғыдағы тайминг) |
-| #10 | Қайта есептеу кідірісінің бюджеті нақты құрылғыда | 9-кезең |
-| #11 | «Сыни тәуекел» → толық экранды ескертудің кідіріс мақсаттары | 9-кезең |
-| #13 | Пайдаланушы паттерні мысал тізбегімен сәйкес келеді | пост-MVP (пайдаланушы паттернінің шебері §24 бойынша кейінге қалдырылған) |
-| #15 | Паттерн қолтаңбасын тексеру жалған пакеттерді қабылдамайды | 6-кезең |
-| #16 | Синхрондау схема нұсқасының сәйкессіздігін қабылдамайды | 6-кезең |
-| #18 | Сыни деңгейдегі «әрекет алдында кідіріс» модальды терезесі | 9-кезең |
-| #22 | Сенімді / күмәнді жергілікті тізімдер желісіз жұмыс істейді | 8-кезең |
-| #23 | Сұрақтар UX-і (3 yes/no, тек high+ кезінде) құбырға қосылған | 9-кезең |
-| #24 | Оқыту карточкалары (5) басты экраннан қолжетімді | 8-кезең |
-| ~~#25~~ | ~~~20 қазақстандық банкке қарсы ұқсас домен детекторы~~ | **5-кезеңде жеткізілді** — `LookalikeDetector` + 18 жазбалы қазақстандық банктер / мемлекеттік органдар / телекомдар `LookalikeSeedCatalog`. Жоғарыдағы 5-кезең кестесін қараңыз. |
-| ~~#26~~ | ~~Нақты құрылғыда нақты қоңырау / SMS бақылауы~~ | **3 + 4-кезеңдерде жеткізілді** (Robolectric); нақты құрылғыда өлшеу — 9-кезеңнің бөлігі |
-| #27 | Foreground-сервистің тұрақты хабарландыруы не жұмыс істеп жатқанына адал | 3-кезең, 9-кезең |
-| #28 | Рұқсаттан бас тарту жолы: қосымша әлі деградацияланған режимде жұмыс істейді | 3-кезең, 4-кезең, 9-кезең |
-| #29 | OEM матрицасы: ескерту беті Samsung / Xiaomi / stock Pixel-де іске қосылады | 9-кезең |
-| #30 | Battery-saver / Doze бақылаушы сервисті үнсіз өшірмейді | 9-кезең |
-| #31–#34 | Экспорт құбыры: TXT / Markdown / JSON / CSV-де редакция алдын ала көрсетілімі ↔ экспортталған байттардың теңдігі | 7-кезең |
-| #35 | Экспорт `ACTION_CREATE_DOCUMENT`-ті пайдаланады, ешқашан `WRITE_EXTERNAL_STORAGE`-ды емес | 7-кезең |
-| #36 | 30 күндік сақтау мерзімі бойынша тазалау жұмыс істейді және тек `wipeAll` арқылы кері қайтарылады | 1-кезең (тазалаушы жеткізілді); шекара тесті 8-кезең баптауларымен бірге келеді |
-| #37 | Сезімталдық слайдері қай деңгейдің ескертуді іске қосатынын өзгертеді | 8-кезең |
-| #38 | Баптаулар → рұқсаттар күйі нақты берілген күйді көрсетеді | 8-кезең |
-| #39 | Бірінші іске қосу онбордингі ешқандай runtime-рұқсат бермей жұмыс істейді | 8-кезең / 9-кезең |
-| #40 | Жаңарту пакетінің пішімі manifest-сіз пакеттерді қабылдамайды | 6-кезең |
-| #41 | Жаңарту пакетін тексеру тек пайдаланушы қосқанда болады | 6-кезең |
-| #42 | Жаңарту пакетін орнату атомды (каталог күйі жартылай емес) | 6-кезең |
-| #43 | Жергілікті арна импорты stable арнасымен бірдей валидаторды пайдаланады | 6-кезең |
-| #44 | Сақтау құрылғыда қалады; экспорт жолы — жалғыз шығу | 7-кезең |
-| #45 | Қосымша С қосымшасынан тыс рұқсаттар сұраныстарын қабылдамайды | үздіксіз — манифест сканерлеу |
-| #46 | Құрастыру дереккөзден қайта жасалады | 9-кезең / релиз |
-| #47 | §2.1 ережелерінің барлығы автоматтандырылған тестілермен қамтылған | үздіксіз — [Құпиялылық шекаралары](Privacy-boundaries-KK) бетін қараңыз |
+| Категория | Критерий (§23 спецификациясы) | Мәртебесі / бірге келеді |
+|---|---|---|
+| **Пост-MVP функция** | #13 — пайдаланушы жасаған паттерн мысал тізбегімен сәйкес келеді | §24 бойынша кейінге қалдырылған (пайдаланушы паттерн шебері); §23 #44 қазір `advancedRulesEnabled = false`-те wizard gating-ті бекітеді (Stage 8 `Acceptance44WizardGatingTest`) |
+| **Құрылғыда тексеру** | #10 — нақты құрылғыда науқанды қайта есептеу бюджеті | JVM-баламалы тайминг `AlertLatencyTest` / `AlertLatencySmsTest` + §11.4 scoring-қабатымен; құрылғыдағы өлшеу `scripts/verify-alert-latency.ps1` арқылы (9-кезең) |
+| **Құрылғыда тексеру** | OEM матрицасы — ескерту беті Samsung / Xiaomi / stock Pixel-де іске қосылады | 9-кезең харнесс + минималды Pixel / One UI / MIUI жолдарын жеткізеді; матрицаны кеңейту (GMS-сіз Huawei, қосымша OEM-дер) — пост-MVP. [Нақты уақыттағы ескерту беті](Real-time-alert-surface-KK)-ні қараңыз |
+| **Құрылғыда тексеру** | Battery-saver / Doze бақылаушы сервисті үнсіз өшірмейді | 3-кезең `phoneCall` foreground-сервис түрін жариялайды; 3-кезеңнің онбордингі `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`-ты қосады. Нақты-құрылғыда OEM kill тәртібін қамту — скрипт арқылы қолмен тексеру |
+| **Үздіксіз шекара** | §2.1 — әр модульде аналитикалық SDK литералдары жоқ, тыйым салынған рұқсаттар жоқ, толық URL жоқ, сыртқы сақтау жоқ, аудио жоқ, a11y жоқ | Әр коммитте `Acceptance2NoTelemetrySdkTest`, `Acceptance2NoExternalStorageTest`, `AlertsManifestBoundaryTest`, `Stage9MergedManifestTest` және `:feature:calls` / `:feature:sms` / `:feature:web` / `:feature:alerts` / `:feature:settings` ішіндегі модуль шекара тестерімен бекітілген. [Құпиялылық шекаралары](Privacy-boundaries-KK)-ні қараңыз |
+| **Үздіксіз шекара** | Қосымша С қосымшасынан тыс рұқсат сұраныстарын қабылдамайды | `:app` мерженген манифесін + модуль манифесттерін сканерлеу; жаңа рұқсаттар `main`-ге жеткенше Қосымша С-ны айқын жаңартуды талап етеді |
+| **Үздіксіз шекара** | §2.1 ережелерінің барлығы автоматтандырылған тестілермен қамтылған | Әр құпиялылық ережесінің кем дегенде бір pinning-тесті бар. Жаңа ережелер сол PR-да сәйкес тестпен бірге келуі тиіс |
+| **Тек релиз** | Құрастыру дереккөзден қайта жасалады | Release-gate тексеру; бүгін CI бөлігі емес |
 
-> Жоғарыдағы нөмірлеу шамалас — спецификация реті беделді. Кезең тестті жеткізгенде, жолдағы «N-кезең»-ді нақты файл жолы мен SHA-мен ауыстырыңыз.
+> §23 нөмірлеуі осы бет бойы спецификация реттілігіне сәйкес. Бұрын шамалас нөмірлеу пайдаланылған жерде, жоғарыдағы кезең кестелері енді нақты тест класс атаулары мен модуль жолдарын көрсетеді.
 
 ## Тест конвенциялары
 
@@ -156,4 +201,4 @@
 
 ## Бұл бет қашан өзгереді
 
-Әр кезең жабылғанда жаңартыңыз: кезең жаңа ғана қамтыған кез келген критерийдің «N-кезең» толтырғышын нақты тест файлы жолымен ауыстырыңыз. Кезең жазылғандай тестілеу мүмкін емес деп тапқан кез келген критерийлерді белгілеңіз (сирек; ауытқуды осы жерде құжаттаңыз, спецификацияда емес).
+Әр кезең жабылғанда сәйкес кезең кестесін жаңа тест класс атауы + модуль жолымен кеңейтіңіз. Кезең жазылғандай тестке келмейтін кез келген критерийді белгілеңіз (сирек; ауытқуды осында құжаттаңыз, спецификацияда емес). 1–9 кезеңдер енді жабылған; жаңа қабылдау жұмысы жоғарыдағы корзиналар бойынша пост-MVP follow-up ретінде келеді.

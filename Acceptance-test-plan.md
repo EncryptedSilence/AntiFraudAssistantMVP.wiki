@@ -6,7 +6,7 @@
 
 Spec §23 lists 47 testable acceptance criteria. This page is the contributor-facing map: which criterion is covered today, where the test lives, and which stage adds the rest.
 
-> Status as of Stage 9 close. The MVP-scoped §23 criteria are all gated by automated tests; remaining open rows are post-MVP per §24 or are device-only verifications that the JVM harness cannot replace.
+> Status as of Stages 1–9 close (the MVP scope). Every MVP §23 criterion is gated by an automated test below; the remaining open rows are post-MVP per §24 or device-only verifications the JVM harness cannot replace.
 
 ## Coverage today
 
@@ -175,45 +175,20 @@ Tests landed in `:feature:alerts/src/test/...` (channels, content, builders, act
 
 ## What's still open
 
-The remaining 39 §23 criteria fall into one of the planned stages. Each will land with a corresponding test in `:app/src/test/.../acceptance/` (Robolectric + JUnit 4, the established convention).
+With Stages 1–9 closed, the MVP-scoped §23 surface is fully gated by automated tests (see the per-stage tables above for the file paths). The remaining open work falls into three categories: **post-MVP features**, **on-device verification** that the JVM harness cannot replace, and **continuous boundaries** that every future PR must keep passing.
 
-| §23 # | Criterion | Lands with |
-|---:|---|---|
-| ~~#2~~ | ~~Calls observed without default-Phone role~~ | **shipped Stage 3** — see Stage 3 table above |
-| ~~#3~~ | ~~SMS observed without default-SMS role~~ | **shipped Stage 4** — see Stage 4 table above |
-| ~~#5~~ | ~~New domain detection (whatever channel choice ships)~~ | **shipped Stage 5** — manual capture path; automatic capture (VPN / a11y / DNS) stays post-MVP per §4.3. See Stage 5 table above. |
-| #7–#9 | RiskCampaign correlation across multi-day events, link strength, time decay | partly Stage 1 (correlation), partly Stage 9 (real-device timing) |
-| #10 | Recompute latency budget on a real device | Stage 9 |
-| #11 | Critical-risk → full-screen alert latency targets | Stage 9 |
-| #13 | A user-pattern matches an example sequence | post-MVP (user-pattern wizard deferred per §24) |
-| #15 | Pattern signature verification rejects forged bundles | Stage 6 |
-| #16 | Sync rejects schema-version mismatch | Stage 6 |
-| #18 | "Pause before action" modal at critical level | Stage 9 |
-| #22 | Trusted / suspicious local lists work without network | Stage 8 |
-| #23 | Question UX (3 yes/no, only at high+) wired into the pipeline | Stage 9 |
-| #24 | Educational cards (5) accessible from the home screen | Stage 8 |
-| ~~#25~~ | ~~Lookalike domain detector against ~20 KZ banks~~ | **shipped Stage 5** — `LookalikeDetector` + 18-entry KZ banks / authorities / telecoms `LookalikeSeedCatalog`. See Stage 5 table above. |
-| ~~#26~~ | ~~Real call / SMS observation on a real device~~ | **shipped Stages 3 + 4** (Robolectric); real-device measurement is part of Stage 9 |
-| #27 | Foreground-service ongoing notification is honest about what's running | Stage 3, Stage 9 |
-| #28 | Permission denial path: app still works in degraded mode | Stage 3, Stage 4, Stage 9 |
-| #29 | OEM matrix: alert surface fires on Samsung / Xiaomi / stock Pixel | Stage 9 |
-| #30 | Battery-saver / Doze does not silently disable the observer service | Stage 9 |
-| #31–#34 | Export pipeline: redaction preview ↔ exported bytes equality on TXT / Markdown / JSON / CSV | Stage 7 |
-| #35 | Export uses `ACTION_CREATE_DOCUMENT`, never `WRITE_EXTERNAL_STORAGE` | Stage 7 |
-| #36 | 30-day retention purge runs and is reversible only by `wipeAll` | Stage 1 (purger shipped); test for the boundary lands with Stage 8 settings |
-| #37 | Sensitivity slider changes which level fires the alert | Stage 8 |
-| #38 | Settings → permission state mirrors actual granted state | Stage 8 |
-| #39 | First-run onboarding works without granting any runtime permission | Stage 8 / Stage 9 |
-| #40 | Update-package format rejects bundles missing the manifest | Stage 6 |
-| #41 | Update-package check happens only when user-toggled | Stage 6 |
-| #42 | Update-package install is atomic (no partial catalog state) | Stage 6 |
-| #43 | Local-channel import uses the same validator as the stable channel | Stage 6 |
-| #44 | Storage stays on-device; export path is the only way out | Stage 7 |
-| #45 | App rejects requests for permissions outside Appendix C | continuous — manifest scan |
-| #46 | Build is reproducible from source | Stage 9 / release |
-| #47 | All §2.1 rules are covered by automated tests | continuous — see [Privacy boundaries](Privacy-boundaries) |
+| Bucket | Criterion (spec §23) | Status / lands with |
+|---|---|---|
+| **Post-MVP feature** | #13 — user-created pattern matches an example sequence | Deferred per §24 (user-pattern wizard); §23 #44 currently pins the wizard gating behind `advancedRulesEnabled = false` (Stage 8 `Acceptance44WizardGatingTest`) |
+| **On-device verification** | #10 — campaign recompute latency budget on a real device | JVM-equivalent timings hold via `AlertLatencyTest` / `AlertLatencySmsTest` + the §11.4 scoring layer; real-device measurement uses `scripts/verify-alert-latency.ps1` (Stage 9) |
+| **On-device verification** | OEM matrix — alert surface fires on Samsung / Xiaomi / stock Pixel | Stage 9 ships the harness + minimal Pixel / One UI / MIUI rows; expanding the matrix (Huawei without GMS, additional OEMs) is post-MVP. See [Real-time alert surface](Real-time-alert-surface) |
+| **On-device verification** | Battery-saver / Doze does not silently disable the observer service | Stage 3 declares `phoneCall` foreground-service type; Stage 3 onboarding wires `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Real-device coverage of OEM kill behavior is the script-driven manual cross-check |
+| **Continuous boundary** | §2.1 — no analytics SDK literals, no forbidden permissions, no full URLs, no external storage, no audio, no a11y, manifest scope on every module | Pinned every commit by `Acceptance2NoTelemetrySdkTest`, `Acceptance2NoExternalStorageTest`, `AlertsManifestBoundaryTest`, `Stage9MergedManifestTest`, and the per-module manifest-boundary tests in `:feature:calls` / `:feature:sms` / `:feature:web` / `:feature:alerts` / `:feature:settings`. See [Privacy boundaries](Privacy-boundaries) |
+| **Continuous boundary** | App rejects requests for permissions outside Appendix C | Manifest scan over the merged `:app` manifest + per-module manifests; new permissions require an explicit Appendix C update before they reach `main` |
+| **Continuous boundary** | All §2.1 rules are covered by automated tests | Every privacy rule has at least one pinning test (see [Privacy boundaries](Privacy-boundaries)). New rules must land with a corresponding test in the same PR |
+| **Release-only** | Build is reproducible from source | Release-gate check; not part of CI today |
 
-> The numbering above is approximate — the spec's ordering is authoritative. When a stage lands a test, replace the row's "Stage N" with the file path and SHA.
+> The §23 numbering throughout this page follows the spec's authoritative ordering. Where an earlier draft used approximate numbering, the per-stage tables above now point to actual test class names and module paths.
 
 ## Test conventions
 
@@ -226,4 +201,4 @@ The remaining 39 §23 criteria fall into one of the planned stages. Each will la
 
 ## When this page changes
 
-Update on each stage close: replace the "Stage N" placeholder for any criteria the stage has just covered with the actual test file path. Note any criteria the stage discovered cannot be tested as written (rare; document the deviation here, not in the spec).
+Update on each stage close: extend the relevant per-stage table with the new test class name + module path. Note any criteria a stage discovered cannot be tested as written (rare; document the deviation here, not in the spec). Stages 1–9 are now closed; new acceptance work lands as post-MVP follow-ups against the buckets above.

@@ -135,14 +135,18 @@ Five system patterns ship inside the APK under `core/patterns/src/main/resources
 
 `StatusViewModel` composes the enabled-pattern list at runtime: `SeedPatternLoader.load().map { p -> p.copy(enabled = repos.patternState.isEnabled(p.patternId.value, default = p.enabled)) }`. The lambda is what the orchestrator calls; user changes via Settings (Stage 8) reflect on the next demo run.
 
-## What's deferred
+## What's shipped after Stage 2
 
-- **Pattern signature verification** (§6.4 + §7.4) — `:core:crypto` (Ed25519 verify) lands in Stage 6 alongside the sync channel. In-APK seed patterns are trusted as part of the signed APK; downloaded patterns will require signature verification when sync ships.
-- **Sync channel** (§7) — HTTPS download-only client, signed pattern bundles, rollback semantics. See [Update packages and signing](Update-packages-and-signing).
-- **User-pattern wizard** (§17.3, §19.17) — post-MVP. The MVP user can enable / disable system patterns and reset to defaults; they cannot author new ones.
-- **Pattern-signed indicator** in the UI — Stage 6 / Stage 8.
+- **Lookalike-domain Levenshtein detector** — **shipped Stage 5.** `LookalikeDetector` runs two-row Levenshtein ≤ 2 over the 18-entry KZ banks / authorities / telecoms `LookalikeSeedCatalog`; `DomainStatusResolver` folds `(isNew, lookalikeMatch)` into the `NEW` / `SUSPICIOUS` / `KNOWN` status the matcher reads via `WebEvent.domainStatus`. The placeholder regex in `new_lookalike_domain_visit_v1` continues to ship in the seed JSON for backward compatibility, but production WebEvent rows now carry the resolved status. See [Web channel](Web-channel).
+- **Pattern signature verification** (§6.4 + §7.4) — **shipped Stage 6.** `:core:crypto`'s `BundleVerifier` enforces Ed25519 over the canonical-JSON manifest, per-file SHA-256, `schemaVersion`, and `minAppVersion` in order; verification is all-or-nothing. In-APK seed patterns remain trusted as part of the signed APK; downloaded patterns route through this verifier before the matcher sees them. See [Update packages and signing](Update-packages-and-signing).
+- **Sync channel** (§7) — **shipped Stage 6.** HTTPS download-only client (default OFF), `stable` and `local` channels both running the same verifier pipeline, atomic `BundleStore` with N=1 rollback. `SeedPatternLoader.load(syncedPatternsDir = filesDir/sync/current/patterns)` overlays downloaded patterns on top of the in-APK seeds when the bundle has been activated; otherwise the in-APK catalog is loaded.
+- **Pattern-signed / source indicator** in the UI — **shipped Stage 8.** §17.3 Patterns screen detects each pattern's source (`SEED` for in-APK seeds, `BUNDLE` for entries coming from the `filesDir/sync/current/patterns/*.json` overlay) and renders a per-pattern badge alongside the enable/disable toggle. Reset-to-defaults clears `pattern_state` overrides as before.
+
+## What's still deferred
+
+- **User-pattern wizard** (§17.3, §19.17) — post-MVP. The MVP user can enable / disable system patterns and reset to defaults; they cannot author new ones. §23 #44 pins the wizard gating behind the `advancedRulesEnabled` flag (default false), shipped Stage 8.
 - **`ContactEvent`, `ManualEvent`, `PatternEvent` interpreters** — the parser already accepts these types as enum values but rejects patterns referencing them so they can't be silently ignored. Interpreters land when the corresponding signal source ships.
-- **Lookalike-domain Levenshtein detector** — replaces the placeholder regex in `new_lookalike_domain_visit_v1` when Stage 5 (web channel) ships.
+- **`signatureStatus` field on `ScenarioPattern`** — §6.2 reserves it; the Stage 8 source badge currently distinguishes only `SEED` vs `BUNDLE`. Per-bundle signature-status surfacing (signed / unsigned / failed-verification) waits on a future bundle revision since Stage 6's verifier is already all-or-nothing.
 
 ## Acceptance coverage
 
@@ -152,4 +156,9 @@ Five system patterns ship inside the APK under `core/patterns/src/main/resources
 - **#14** — `DisabledPatternAcceptanceTest`: a disabled pattern does not contribute to scoring.
 - **#17** — `ExplainabilityAcceptanceTest`: every warning shows ≥3 specific reasons (or all available when fewer exist).
 
-§6.4 parse-time security check lives in `core/patterns/src/test/kotlin/.../PatternSecurityTest.kt`: the parser rejects unknown operators (e.g. `"operator": "exec"`); unknown top-level JSON fields are silently ignored but structurally unreachable on the typed `ScenarioPattern`.
+Stages 5–9 reinforce these criteria through the production UI path:
+
+- **#14** revalidated end-to-end in Stage 8 via `Acceptance14DisablePatternUiTest` — toggling a pattern off from the §17.3 Patterns screen prevents it from contributing to scoring on the next `runDemo()` recompute.
+- **#17** extended at the alert-content level in Stage 9 via `AlertExplanationProvider`, which guarantees ≥3 reasons inside the notification + activity surfaces; pinned by `Acceptance17ExplainabilityRendersAtLeastThreeReasonsTest` (Stage 8 — Compose tree) and `AlertContentTest` + `CriticalAlertActivityPrivacyTest` (Stage 9 — redaction at construction).
+
+§6.4 parse-time security check lives in `core/patterns/src/test/kotlin/.../PatternSecurityTest.kt`: the parser rejects unknown operators (e.g. `"operator": "exec"`); unknown top-level JSON fields are silently ignored but structurally unreachable on the typed `ScenarioPattern`. Stage 6's `BundleVerifier` (signature → SHA-256 → schemaVersion → minAppVersion) is the second line of defence for downloaded patterns; see [Update packages and signing](Update-packages-and-signing).
